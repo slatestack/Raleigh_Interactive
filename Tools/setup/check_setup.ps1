@@ -108,6 +108,19 @@ function Find-Engine([string]$Want) {
     return $best
 }
 
+function Find-NetFxSdk {
+    # Same registry keys Unreal's build tool reads (both registry views).
+    foreach ($key in 'HKLM:\SOFTWARE\Microsoft\Microsoft SDKs\NETFXSDK', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Microsoft SDKs\NETFXSDK') {
+        if (Test-Path $key) {
+            foreach ($v in (Get-ChildItem $key -ErrorAction SilentlyContinue | Sort-Object PSChildName -Descending)) {
+                $dir = (Get-ItemProperty $v.PSPath -ErrorAction SilentlyContinue).KitsInstallationFolder
+                if ($dir -and (Test-Path $dir)) { return $v.PSChildName }
+            }
+        }
+    }
+    return $null
+}
+
 function MajorMinor($v) { if ($v) { return (($v -split '\.')[0..1]) -join '.' } return '' }
 
 Write-Host "Wolfpack City setup check  ($Root)" -ForegroundColor White
@@ -257,6 +270,29 @@ if (Test-Path $vswhere) {
     if ($vs) {
         Ok "$vsName with the MSVC x64 compiler ($vs)"
         $gameWorkload = & $vswhere -latest -products * -version '[17.8,19.0)' -requires Microsoft.VisualStudio.Workload.NativeGame -property installationPath 2>$null
+        # Unreal's build tool needs the .NET Framework SDK (4.6+), which ships with the
+        # "Game development with C++" workload; without it the build stops at SwarmInterface.
+        $netfx = Find-NetFxSdk
+        if (-not $netfx -or -not $gameWorkload) {
+            $vsSetup = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\setup.exe'
+            if ($Fix -and (Test-Path $vsSetup)) {
+                Info 'adding "Game development with C++" and the .NET Framework 4.8 SDK to Visual Studio.'
+                Info 'Windows will ask for administrator permission: click Yes. This can take several minutes.'
+                $vsArgs = @('modify', '--installPath', "`"$vs`"", '--add', 'Microsoft.VisualStudio.Workload.NativeGame',
+                            '--add', 'Microsoft.Net.Component.4.8.SDK', '--add', 'Microsoft.Net.Component.4.8.TargetingPack',
+                            '--includeRecommended', '--passive', '--norestart')
+                try {
+                    $proc = Start-Process $vsSetup -ArgumentList $vsArgs -Verb RunAs -Wait -PassThru
+                    Info "Visual Studio Installer finished (exit $($proc.ExitCode))."
+                } catch {
+                    Warn "Visual Studio Installer did not run: $($_.Exception.Message)"
+                }
+                $netfx = Find-NetFxSdk
+                $gameWorkload = & $vswhere -latest -products * -version '[17.8,19.0)' -requires Microsoft.VisualStudio.Workload.NativeGame -property installationPath 2>$null
+            }
+        }
+        if ($netfx) { Ok ".NET Framework SDK $netfx" }
+        else { Bad '.NET Framework SDK (4.6+) missing; Unreal cannot build without it. Run with -Fix, or: Visual Studio Installer > Modify > Individual components > tick ".NET Framework 4.8 SDK" (and the "Game development with C++" workload) > Modify.' }
         if (-not $gameWorkload) { Warn 'Workload "Game development with C++" not found: Visual Studio Installer > Modify > tick it (adds the Unreal integration).' }
     } else {
         Bad 'Visual Studio 2022 (17.8+) with "Desktop development with C++" not found. Visual Studio Installer > Modify > tick "Desktop development with C++" and "Game development with C++".'

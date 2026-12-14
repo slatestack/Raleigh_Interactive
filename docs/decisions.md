@@ -2,6 +2,12 @@
 
 Newest first. One short entry per task: what changed, why, and anything the next session must know.
 
+## 2026-12-14 — .NET Framework SDK
+
+First real build (UE 5.8.4, VS 2026 MSVC 14.52) stopped in UBT: SwarmInterface needs the .NET
+Framework SDK 4.6+. `check_setup.ps1 -Fix` now detects it (NETFXSDK registry keys, as UBT does) and
+adds the "Game development with C++" workload plus the .NET Framework 4.8 SDK via the VS installer.
+
 ## 2026-12-14 — Engine version follows Cesium
 
 Cesium for Unreal v2.32.0 ships for Unreal 5.6–5.8 (no 5.9), so the project uses the newest of those
