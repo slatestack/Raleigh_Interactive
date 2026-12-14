@@ -53,15 +53,21 @@ function Find-Engine {
         }
     }
     # Engines installed by the Epic Games Launcher, wherever they live.
-    $dat = Join-Path $env:ProgramData 'Epic\UnrealEngineLauncher\LauncherInstalled.dat'
-    if ($env:ProgramData -and (Test-Path $dat)) {
+    $dat = if ($env:ProgramData) { Join-Path $env:ProgramData 'Epic\UnrealEngineLauncher\LauncherInstalled.dat' } else { '' }
+    if ($dat -and (Test-Path $dat)) {
         try {
             (Get-Content $dat -Raw | ConvertFrom-Json).InstallationList | Where-Object { $_.AppName -like 'UE_5*' } | ForEach-Object { $candidates += $_.InstallLocation }
         } catch { }
     }
-    foreach ($base in "$env:ProgramFiles\Epic Games", 'C:\Program Files\Epic Games', 'D:\Epic Games', 'D:\Program Files\Epic Games') {
+    # Default "Epic Games" folders on every drive.
+    $bases = @("$env:ProgramFiles\Epic Games")
+    Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue | ForEach-Object {
+        $bases += (Join-Path $_.Root 'Program Files\Epic Games')
+        $bases += (Join-Path $_.Root 'Epic Games')
+    }
+    foreach ($base in ($bases | Select-Object -Unique)) {
         if (Test-Path $base) {
-            Get-ChildItem $base -Directory -Filter 'UE_5.*' -ErrorAction SilentlyContinue | ForEach-Object { $candidates += $_.FullName }
+            Get-ChildItem $base -Directory -Filter 'UE_5*' -ErrorAction SilentlyContinue | ForEach-Object { $candidates += $_.FullName }
         }
     }
     $best = $null; $bestVer = [version]'0.0'
@@ -102,7 +108,7 @@ if (-not $UE) {
         }
         $UE = $found
     } else {
-        Bad 'No Unreal Engine 5.x found. Epic Games Launcher > Unreal Engine > Library > Engine Versions > + > pick 5.7 > Install. If it is installed somewhere unusual, rerun with -UERoot "<folder that contains Engine>".'
+        Bad 'No Unreal Engine 5.x found. Epic Games Launcher > Unreal Engine > Library > Engine Versions > + > pick the newest 5.x > Install. If it is installed somewhere unusual, rerun with -UERoot "<folder that contains Engine>".'
     }
 } else {
     Ok "UE_ROOT = $UE"
