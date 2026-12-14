@@ -7,7 +7,7 @@
   powershell -ExecutionPolicy Bypass -File Tools/setup/check_setup.ps1 -Fix       # + fix what it can
   powershell -ExecutionPolicy Bypass -File Tools/setup/check_setup.ps1 -Fix -Build -Run
 
-  -Fix    sets UE_ROOT, runs git lfs install, creates the pipeline venv and installs its packages.
+  -Fix    downloads Cesium for Unreal into Plugins\ if missing, sets UE_ROOT, runs git lfs install, creates the pipeline venv and installs its packages.
   -Build  compiles WolfpackCityEditor (log: Saved/Logs/wolf_build.log).
   -Run    opens the editor; if L_NCState does not exist yet it runs Tools/editor/create_level.py first.
   -Game   with -Run: start the game directly (no editor UI) instead.
@@ -87,6 +87,43 @@ function MajorMinor($v) { if ($v) { return (($v -split '\.')[0..1]) -join '.' } 
 Write-Host "Wolfpack City setup check  ($Root)" -ForegroundColor White
 
 # ---------------------------------------------------------------------------
+# -Fix: download Cesium for Unreal from its GitHub releases into Plugins\ when it is not there yet,
+# choosing the newest engine version that both Cesium ships and this PC has installed.
+$script:AllEngines = @()
+if ($Fix -and -not (Get-ChildItem (Join-Path $Root 'Plugins') -Recurse -Depth 3 -Filter 'CesiumForUnreal.uplugin' -ErrorAction SilentlyContinue)) {
+    Section 'Installing Cesium for Unreal'
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $ProgressPreference = 'SilentlyContinue'
+        $null = Find-Engine ''
+        $installed = @($script:AllEngines | ForEach-Object { MajorMinor (($_ -split ' at ')[0]) } | Sort-Object { [version]$_ } -Descending -Unique)
+        $release = Invoke-RestMethod -UseBasicParsing -Uri 'https://api.github.com/repos/CesiumGS/cesium-unreal/releases/latest' -Headers @{ 'User-Agent' = 'wolfpackcity-setup' }
+        $zips = @($release.assets | Where-Object { $_.name -match '^CesiumForUnreal-(\d)(\d)-.*\.zip$' })
+        $offered = @($zips | ForEach-Object { if ($_.name -match '^CesiumForUnreal-(\d)(\d)-') { "$($Matches[1]).$($Matches[2])" } } | Sort-Object { [version]$_ } -Descending -Unique)
+        Info "Cesium $($release.tag_name) is built for Unreal: $($offered -join ', '). Installed here: $(if ($installed) { $installed -join ', ' } else { 'none found' })"
+        $pick = $installed | Where-Object { $offered -contains $_ } | Select-Object -First 1
+        if (-not $pick) { $pick = $offered | Select-Object -First 1 }
+        $asset = $zips | Where-Object { $_.name -like ("CesiumForUnreal-" + ($pick -replace '\.', '') + "-*") } | Select-Object -First 1
+        $tmp = Join-Path $env:TEMP $asset.name
+        Info "downloading $($asset.name) ($([math]::Round($asset.size / 1MB)) MB) ..."
+        Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $tmp
+        $pluginsDir = Join-Path $Root 'Plugins'
+        New-Item -ItemType Directory -Force -Path $pluginsDir | Out-Null
+        $unzip = Join-Path $env:TEMP 'wolf_cesium_unzip'
+        if (Test-Path $unzip) { Remove-Item $unzip -Recurse -Force }
+        Expand-Archive -Path $tmp -DestinationPath $unzip -Force
+        $up = Get-ChildItem $unzip -Recurse -Filter 'CesiumForUnreal.uplugin' | Select-Object -First 1
+        Move-Item $up.DirectoryName (Join-Path $pluginsDir 'CesiumForUnreal')
+        Remove-Item $tmp, $unzip -Recurse -Force -ErrorAction SilentlyContinue
+        Ok "Cesium for Unreal $($release.tag_name) for Unreal $pick installed in Plugins\CesiumForUnreal"
+        if ($installed -notcontains $pick) {
+            Bad "Cesium needs Unreal $pick, which is not installed. Epic launcher > Develop > Tools > Unreal Engine > gear next to Install > $pick > Install, then run this again."
+        }
+    } catch {
+        Warn "Could not download Cesium automatically: $($_.Exception.Message)"
+    }
+}
+
 # A Cesium plugin unzipped into the project's Plugins folder pins the engine version.
 $script:AllEngines = @()
 $ProjectCesium = Get-ChildItem (Join-Path $Root 'Plugins') -Recurse -Depth 3 -Filter 'CesiumForUnreal.uplugin' -ErrorAction SilentlyContinue | Select-Object -First 1
