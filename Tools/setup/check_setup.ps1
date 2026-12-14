@@ -11,6 +11,7 @@
   -Build  compiles WolfpackCityEditor (log: Saved/Logs/wolf_build.log).
   -Run    opens the editor; if L_NCState does not exist yet it runs Tools/editor/create_level.py first.
   -Game   with -Run: start the game directly (no editor UI) instead.
+  -UERoot path to the engine (e.g. "D:\Epic\UE_5.7") if it is not found automatically.
 
 Never prints or reads token values: it only reports whether Cesium settings exist.
 #>
@@ -18,7 +19,8 @@ param(
     [switch]$Fix,
     [switch]$Build,
     [switch]$Run,
-    [switch]$Game
+    [switch]$Game,
+    [string]$UERoot
 )
 
 $ErrorActionPreference = 'Continue'
@@ -50,6 +52,13 @@ function Find-Engine {
             }
         }
     }
+    # Engines installed by the Epic Games Launcher, wherever they live.
+    $dat = Join-Path $env:ProgramData 'Epic\UnrealEngineLauncher\LauncherInstalled.dat'
+    if ($env:ProgramData -and (Test-Path $dat)) {
+        try {
+            (Get-Content $dat -Raw | ConvertFrom-Json).InstallationList | Where-Object { $_.AppName -like 'UE_5*' } | ForEach-Object { $candidates += $_.InstallLocation }
+        } catch { }
+    }
     foreach ($base in "$env:ProgramFiles\Epic Games", 'C:\Program Files\Epic Games', 'D:\Epic Games', 'D:\Program Files\Epic Games') {
         if (Test-Path $base) {
             Get-ChildItem $base -Directory -Filter 'UE_5.*' -ErrorAction SilentlyContinue | ForEach-Object { $candidates += $_.FullName }
@@ -70,6 +79,12 @@ Write-Host "Wolfpack City setup check  ($Root)" -ForegroundColor White
 # ---------------------------------------------------------------------------
 Section 'Unreal Engine'
 $UE = $env:UE_ROOT
+if ($UERoot) {
+    $UE = $UERoot
+    if ($Fix -and (Test-Path (Join-Path $UE 'Engine\Build\BatchFiles\Build.bat'))) {
+        [Environment]::SetEnvironmentVariable('UE_ROOT', $UE, 'User'); $env:UE_ROOT = $UE
+    }
+}
 if (-not $UE) { $UE = [Environment]::GetEnvironmentVariable('UE_ROOT', 'User') }
 if ($UE -and -not (Test-Path (Join-Path $UE 'Engine\Build\BatchFiles\Build.bat'))) {
     Warn "UE_ROOT is set to '$UE' but that is not an engine folder."
@@ -87,7 +102,7 @@ if (-not $UE) {
         }
         $UE = $found
     } else {
-        Bad 'No Unreal Engine 5.x found. Install it from the Epic Games Launcher (Unreal Engine > Library > +).'
+        Bad 'No Unreal Engine 5.x found. Epic Games Launcher > Unreal Engine > Library > Engine Versions > + > pick 5.7 > Install. If it is installed somewhere unusual, rerun with -UERoot "<folder that contains Engine>".'
     }
 } else {
     Ok "UE_ROOT = $UE"
@@ -122,15 +137,15 @@ if ($cesium) {
 }
 
 # ---------------------------------------------------------------------------
-Section 'Visual Studio 2022 (C++ toolchain)'
+Section 'Visual Studio 2022 or 2026 (C++ toolchain)'
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 if (Test-Path $vswhere) {
     $vs = & $vswhere -latest -products * -version '[17.8,19.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
     $vsName = & $vswhere -latest -products * -version '[17.8,19.0)' -property displayName 2>$null
     if ($vs) {
         Ok "$vsName with the MSVC x64 compiler ($vs)"
-        $game = & $vswhere -latest -products * -version '[17.8,19.0)' -requires Microsoft.VisualStudio.Workload.NativeGame -property installationPath 2>$null
-        if (-not $game) { Warn 'Workload "Game development with C++" not found: Visual Studio Installer > Modify > tick it (adds the Unreal integration).' }
+        $gameWorkload = & $vswhere -latest -products * -version '[17.8,19.0)' -requires Microsoft.VisualStudio.Workload.NativeGame -property installationPath 2>$null
+        if (-not $gameWorkload) { Warn 'Workload "Game development with C++" not found: Visual Studio Installer > Modify > tick it (adds the Unreal integration).' }
     } else {
         Bad 'Visual Studio 2022 (17.8+) with "Desktop development with C++" not found. Visual Studio Installer > Modify > tick "Desktop development with C++" and "Game development with C++".'
     }
