@@ -2,6 +2,14 @@
 
 Newest first. One short entry per task: what changed, why, and anything the next session must know.
 
+## 2026-12-14 — Setup checker
+
+- `Tools/setup/check_setup.ps1` verifies UE 5.7 (finds it and sets UE_ROOT with -Fix), Cesium for
+  Unreal (and its engine version), VS 2022 MSVC + Windows SDK, Git LFS, Python/venv, the mannequin,
+  that a Cesium project token exists (never reads it), the level and the built module. -Build
+  compiles and prints the first errors; -Run opens the editor, running create_level.py first if
+  L_NCState is missing. Parse- and logic-tested with PowerShell 7 on Linux; not yet run on Windows.
+
 ## 2026-12-14 — Walkable-prototype pass
 
 - Reviewed the play path (game mode, character, controller, HUD calls, create_level.py) for

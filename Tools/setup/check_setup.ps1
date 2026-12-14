@@ -1,0 +1,267 @@
+<#
+.SYNOPSIS
+  Checks (and optionally fixes) everything Wolfpack City needs on Windows, then builds and runs it.
+
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File Tools/setup/check_setup.ps1            # check only
+  powershell -ExecutionPolicy Bypass -File Tools/setup/check_setup.ps1 -Fix       # + fix what it can
+  powershell -ExecutionPolicy Bypass -File Tools/setup/check_setup.ps1 -Fix -Build -Run
+
+  -Fix    sets UE_ROOT, runs git lfs install, creates the pipeline venv and installs its packages.
+  -Build  compiles WolfpackCityEditor (log: Saved/Logs/wolf_build.log).
+  -Run    opens the editor; if L_NCState does not exist yet it runs Tools/editor/create_level.py first.
+  -Game   with -Run: start the game directly (no editor UI) instead.
+
+Never prints or reads token values: it only reports whether Cesium settings exist.
+#>
+param(
+    [switch]$Fix,
+    [switch]$Build,
+    [switch]$Run,
+    [switch]$Game
+)
+
+$ErrorActionPreference = 'Continue'
+$Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$Project = Join-Path $Root 'WolfpackCity.uproject'
+$script:Failures = 0
+$script:Warnings = 0
+
+function Ok($msg)   { Write-Host "  [ OK ] $msg" -ForegroundColor Green }
+function Bad($msg)  { Write-Host "  [FAIL] $msg" -ForegroundColor Red; $script:Failures++ }
+function Warn($msg) { Write-Host "  [WARN] $msg" -ForegroundColor Yellow; $script:Warnings++ }
+function Info($msg) { Write-Host "         $msg" -ForegroundColor Gray }
+function Section($msg) { Write-Host ""; Write-Host "== $msg" -ForegroundColor Cyan }
+
+function Get-EngineVersion($ue) {
+    $f = Join-Path $ue 'Engine\Build\Build.version'
+    if (-not (Test-Path $f)) { return $null }
+    $v = Get-Content $f -Raw | ConvertFrom-Json
+    return "$($v.MajorVersion).$($v.MinorVersion).$($v.PatchVersion)"
+}
+
+function Find-Engine {
+    $candidates = @()
+    foreach ($hive in 'HKLM:\SOFTWARE\EpicGames\Unreal Engine', 'HKLM:\SOFTWARE\WOW6432Node\EpicGames\Unreal Engine') {
+        if (Test-Path $hive) {
+            Get-ChildItem $hive -ErrorAction SilentlyContinue | ForEach-Object {
+                $dir = (Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).InstalledDirectory
+                if ($dir) { $candidates += $dir }
+            }
+        }
+    }
+    foreach ($base in "$env:ProgramFiles\Epic Games", 'C:\Program Files\Epic Games', 'D:\Epic Games', 'D:\Program Files\Epic Games') {
+        if (Test-Path $base) {
+            Get-ChildItem $base -Directory -Filter 'UE_5.*' -ErrorAction SilentlyContinue | ForEach-Object { $candidates += $_.FullName }
+        }
+    }
+    $best = $null; $bestVer = [version]'0.0'
+    foreach ($c in ($candidates | Select-Object -Unique)) {
+        $v = Get-EngineVersion $c
+        if ($v -and ([version]$v -gt $bestVer) -and (Test-Path (Join-Path $c 'Engine\Build\BatchFiles\Build.bat'))) {
+            $best = $c; $bestVer = [version]$v
+        }
+    }
+    return $best
+}
+
+Write-Host "Wolfpack City setup check  ($Root)" -ForegroundColor White
+
+# ---------------------------------------------------------------------------
+Section 'Unreal Engine'
+$UE = $env:UE_ROOT
+if (-not $UE) { $UE = [Environment]::GetEnvironmentVariable('UE_ROOT', 'User') }
+if ($UE -and -not (Test-Path (Join-Path $UE 'Engine\Build\BatchFiles\Build.bat'))) {
+    Warn "UE_ROOT is set to '$UE' but that is not an engine folder."
+    $UE = $null
+}
+if (-not $UE) {
+    $found = Find-Engine
+    if ($found) {
+        if ($Fix) {
+            [Environment]::SetEnvironmentVariable('UE_ROOT', $found, 'User')
+            $env:UE_ROOT = $found
+            Ok "UE_ROOT set to $found (new terminals pick it up)"
+        } else {
+            Warn "UE_ROOT is not set; found an engine at $found (run with -Fix to set it)"
+        }
+        $UE = $found
+    } else {
+        Bad 'No Unreal Engine 5.x found. Install it from the Epic Games Launcher (Unreal Engine > Library > +).'
+    }
+} else {
+    Ok "UE_ROOT = $UE"
+}
+$UEVersion = $null
+if ($UE) {
+    $UEVersion = Get-EngineVersion $UE
+    if ($UEVersion -and ([version]$UEVersion -ge [version]'5.7')) { Ok "Engine version $UEVersion" }
+    elseif ($UEVersion) { Warn "Engine version $UEVersion; the project targets 5.7 (newest 5.x). Older 5.x may need code fixes." }
+    if (-not (Test-Path (Join-Path $UE 'Engine\Binaries\Win64\UnrealEditor.exe'))) { Bad "UnrealEditor.exe missing under $UE (incomplete install?)" }
+}
+
+# ---------------------------------------------------------------------------
+Section 'Cesium for Unreal plugin'
+$cesium = $null
+$searchDirs = @((Join-Path $Root 'Plugins'))
+if ($UE) { $searchDirs += (Join-Path $UE 'Engine\Plugins\Marketplace'); $searchDirs += (Join-Path $UE 'Engine\Plugins') }
+foreach ($d in $searchDirs) {
+    if (-not $cesium -and (Test-Path $d)) {
+        $cesium = Get-ChildItem $d -Recurse -Depth 3 -Filter 'CesiumForUnreal.uplugin' -ErrorAction SilentlyContinue | Select-Object -First 1
+    }
+}
+if ($cesium) {
+    $p = Get-Content $cesium.FullName -Raw | ConvertFrom-Json
+    Ok "Cesium for Unreal $($p.VersionName) at $($cesium.DirectoryName)"
+    $UEMajorMinor = if ($UEVersion) { (($UEVersion -split '\.')[0..1]) -join '.' } else { '' }
+    if ($p.EngineVersion -and $UEMajorMinor -and -not $p.EngineVersion.StartsWith($UEMajorMinor)) {
+        Warn "Plugin was built for engine $($p.EngineVersion) but you have ${UEVersion}: install the matching version from Fab."
+    }
+} else {
+    Bad 'Cesium for Unreal is not installed. Epic Games Launcher > Fab > search "Cesium for Unreal" > Install to Engine (your 5.x version).'
+}
+
+# ---------------------------------------------------------------------------
+Section 'Visual Studio 2022 (C++ toolchain)'
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+if (Test-Path $vswhere) {
+    $vs = & $vswhere -latest -products * -version '[17.8,19.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
+    $vsName = & $vswhere -latest -products * -version '[17.8,19.0)' -property displayName 2>$null
+    if ($vs) {
+        Ok "$vsName with the MSVC x64 compiler ($vs)"
+        $game = & $vswhere -latest -products * -version '[17.8,19.0)' -requires Microsoft.VisualStudio.Workload.NativeGame -property installationPath 2>$null
+        if (-not $game) { Warn 'Workload "Game development with C++" not found: Visual Studio Installer > Modify > tick it (adds the Unreal integration).' }
+    } else {
+        Bad 'Visual Studio 2022 (17.8+) with "Desktop development with C++" not found. Visual Studio Installer > Modify > tick "Desktop development with C++" and "Game development with C++".'
+    }
+} else {
+    Bad 'Visual Studio is not installed (vswhere.exe missing). Install Visual Studio 2022 Community with "Game development with C++".'
+}
+$sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Include'
+if ((Test-Path $sdk) -and (Get-ChildItem $sdk -Directory -Filter '10.*' -ErrorAction SilentlyContinue)) {
+    $latestSdk = (Get-ChildItem $sdk -Directory -Filter '10.*' | Sort-Object Name | Select-Object -Last 1).Name
+    Ok "Windows SDK $latestSdk"
+} else {
+    Bad 'Windows 10/11 SDK not found: Visual Studio Installer > Modify > Individual components > "Windows 11 SDK".'
+}
+
+# ---------------------------------------------------------------------------
+Section 'Git and Git LFS'
+if (Get-Command git -ErrorAction SilentlyContinue) {
+    Ok ((git --version) -join ' ')
+    $lfs = git lfs version 2>$null
+    if ($LASTEXITCODE -eq 0 -and $lfs) {
+        Ok $lfs
+        $hooks = git -C $Root config --get filter.lfs.process 2>$null
+        if (-not $hooks) {
+            if ($Fix) { git -C $Root lfs install | Out-Null; Ok 'ran git lfs install' }
+            else { Warn 'Git LFS not initialised for your user (run with -Fix, or: git lfs install)' }
+        }
+    } else {
+        Bad 'Git LFS missing: install from https://git-lfs.com then run git lfs install.'
+    }
+} else {
+    Bad 'Git is not installed (https://git-scm.com).'
+}
+
+# ---------------------------------------------------------------------------
+Section 'Python 3.11+ and the data pipeline venv'
+$py = $null
+foreach ($cand in @(@('py', '-3'), @('python'), @('python3'))) {
+    $exe = $cand[0]
+    if (Get-Command $exe -ErrorAction SilentlyContinue) {
+        $args2 = @(); if ($cand.Count -gt 1) { $args2 = $cand[1..($cand.Count - 1)] }
+        $ver = & $exe @args2 -c "import sys; print('%d.%d' % sys.version_info[:2])" 2>$null
+        if ($LASTEXITCODE -eq 0 -and $ver -and ([version]$ver -ge [version]'3.11')) { $py = @{ Exe = $exe; Args = $args2; Ver = $ver }; break }
+    }
+}
+if ($py) { Ok "Python $($py.Ver) ($($py.Exe))" } else { Warn 'Python 3.11+ not found (only needed for the map-data pipeline). Install from python.org and tick "Add to PATH".' }
+$venvPy = Join-Path $Root 'Tools\pipeline\.venv\Scripts\python.exe'
+if (-not (Test-Path $venvPy) -and $py -and $Fix) {
+    Info 'creating Tools/pipeline/.venv ...'
+    & $py.Exe @($py.Args) -m venv (Join-Path $Root 'Tools\pipeline\.venv')
+}
+if (Test-Path $venvPy) {
+    & $venvPy -c "import requests, numpy, PIL, tifffile, pytest" 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        if ($Fix) {
+            Info 'installing pipeline packages ...'
+            & $venvPy -m pip install --quiet --disable-pip-version-check -r (Join-Path $Root 'Tools\pipeline\requirements.txt')
+            & $venvPy -c "import requests, numpy, PIL, tifffile, pytest" 2>$null
+        }
+    }
+    if ($LASTEXITCODE -eq 0) { Ok 'pipeline venv has its packages' }
+    else { Warn 'pipeline venv is missing packages (run with -Fix)' }
+} elseif ($py) {
+    Warn 'pipeline venv not created (run with -Fix)'
+}
+
+# ---------------------------------------------------------------------------
+Section 'Project content'
+$quinn = Join-Path $Root 'Content\Characters\Mannequins\Meshes\SKM_Quinn_Simple.uasset'
+if (Test-Path $quinn) { Ok 'Third Person mannequin present' }
+else { Warn 'Third Person mannequin not added (the player shows as a grey cylinder). Editor: Content Browser > Add > Add Feature or Content Pack > Third Person > Add to Project.' }
+$cesiumSettings = Join-Path $Root 'Content\CesiumSettings'
+if ((Test-Path $cesiumSettings) -and (Get-ChildItem $cesiumSettings -Recurse -Filter '*.uasset' -ErrorAction SilentlyContinue)) {
+    Ok 'Cesium ion settings exist (project token created; value not read)'
+} else {
+    Warn 'No Cesium project token yet: the 3D campus will not stream. Editor: Window > Cesium > Connect to Cesium ion, sign in, then Token > Create New Project Default Token.'
+}
+$level = Join-Path $Root 'Content\WolfpackCity\Maps\L_NCState.umap'
+$hasLevel = Test-Path $level
+if ($hasLevel) { Ok 'Level L_NCState exists' } else { Warn 'Level L_NCState not created yet (-Run creates it with Tools/editor/create_level.py).' }
+$pois = Join-Path $Root 'data\processed\pois.json'
+if (Test-Path $pois) {
+    if ((Get-Content $pois -Raw) -match '"source":\s*"osm"') { Ok 'pois.json built from OpenStreetMap' }
+    else { Warn 'pois.json holds approximate fallback positions (run Tools/pipeline/build_all.py for real ones; optional).' }
+}
+$dll = Join-Path $Root 'Binaries\Win64\UnrealEditor-WolfpackCity.dll'
+if (Test-Path $dll) { Ok "Game module built ($((Get-Item $dll).LastWriteTime))" } else { Info 'Game module not built yet (use -Build).' }
+
+# ---------------------------------------------------------------------------
+if ($Build) {
+    Section 'Build'
+    if (-not $UE) { Bad 'cannot build without Unreal Engine'; }
+    else {
+        $logDir = Join-Path $Root 'Saved\Logs'; New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+        $log = Join-Path $logDir 'wolf_build.log'
+        Info "building WolfpackCityEditor Win64 Development (log: $log) ..."
+        & (Join-Path $UE 'Engine\Build\BatchFiles\Build.bat') WolfpackCityEditor Win64 Development "-Project=$Project" -WaitMutex -NoHotReloadFromIDE 2>&1 | Tee-Object -FilePath $log | Out-Null
+        $code = $LASTEXITCODE
+        $diag = Select-String -Path $log -Pattern '(error|warning) [A-Z]+\d+|: error|: warning' | Select-Object -First 60
+        if ($code -eq 0) {
+            Ok 'Build succeeded'
+            if ($diag) { Warn "$(@($diag).Count) warning line(s): see the log (CLAUDE.md rule 4: fix them)" }
+        } else {
+            Bad "Build failed (exit $code). First errors:"
+            $diag | ForEach-Object { Write-Host "    $($_.Line.Trim())" -ForegroundColor Red }
+            Info "Paste $log (or these lines) to Claude to fix."
+        }
+    }
+}
+
+if ($Run) {
+    Section 'Run'
+    $editor = if ($UE) { Join-Path $UE 'Engine\Binaries\Win64\UnrealEditor.exe' } else { $null }
+    if (-not $editor -or -not (Test-Path $editor)) { Bad 'UnrealEditor.exe not found' }
+    elseif (-not (Test-Path (Join-Path $Root 'Binaries\Win64\UnrealEditor-WolfpackCity.dll'))) { Bad 'game module not built: run with -Build first' }
+    elseif (-not $hasLevel) {
+        Info 'opening the editor and creating L_NCState (Tools/editor/create_level.py); press Play when it says "ready".'
+        Start-Process $editor -ArgumentList "`"$Project`"", "-ExecutePythonScript=`"$(Join-Path $Root 'Tools\editor\create_level.py')`""
+        Ok 'editor launched'
+    } elseif ($Game) {
+        Start-Process $editor -ArgumentList "`"$Project`"", '-game', '-windowed', '-ResX=1600', '-ResY=900', '-log'
+        Ok 'game launched (~ opens the console; wolfhelp lists commands)'
+    } else {
+        Start-Process $editor -ArgumentList "`"$Project`""
+        Ok 'editor launched: press Play (Alt+P)'
+    }
+}
+
+Write-Host ""
+if ($script:Failures -gt 0) {
+    Write-Host "$($script:Failures) problem(s) and $($script:Warnings) warning(s). Fix the [FAIL] lines first (run with -Fix for the automatic ones)." -ForegroundColor Red
+    exit 1
+}
+Write-Host "No blocking problems; $($script:Warnings) warning(s)." -ForegroundColor Green
+exit 0
