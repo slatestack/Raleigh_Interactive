@@ -289,6 +289,8 @@ As a personal project this is fine; publishing or selling it needs the checks be
 
 ## Verifying Phases 1–3
 
+Paths given to `py` resolve from the engine folder, so use the full path, e.g. `py "C:/Users/<you>/Raleigh_Interactive/Tools/editor/create_level.py"`.
+
 ### Build (Phase 0)
 1. Follow `docs/setup_checklist.md`, then run the build command from CLAUDE.md. Expect `Result: Succeeded`.
 2. Open `WolfpackCity.uproject`. Project Settings > Game > **Wolfpack City** shows the origin and data paths.

@@ -8,7 +8,7 @@ Unreal Engine 5 (newest 5.x), C++ first. Full plan in PLAN.md. Work one phase at
 - Windows 11, Visual Studio 2022, Unreal Engine at $env:UE_ROOT (ask if unset).
 - Build: "$env:UE_ROOT/Engine/Build/BatchFiles/Build.bat" WolfpackCityEditor Win64 Development -Project="$PWD/WolfpackCity.uproject" -WaitMutex
 - Editor Python, headless: "$env:UE_ROOT/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" "$PWD/WolfpackCity.uproject" -run=pythonscript -script="<path>"
-- Editor Python, interactive (preferred for level edits): Output Log, input box in Cmd mode: py "Tools/editor/<script>.py"
+- Editor Python, interactive (preferred for level edits): Output Log, input box in Cmd mode: py "<full project path>/Tools/editor/<script>.py" (relative paths resolve from the engine folder)
 - Data pipeline: Python 3.11+, venv in Tools/pipeline/.venv, deps in requirements.txt.
   Tests: Tools/pipeline/.venv/Scripts/python -m pytest Tools/pipeline/tests
 
