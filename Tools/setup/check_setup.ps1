@@ -185,8 +185,9 @@ if ($UE -and $WantEngine -and -not $UERoot -and ((MajorMinor (Get-EngineVersion 
 }
 if (-not $UE) {
     $found = Find-Engine $WantEngine
+    $foundMatches = (-not $WantEngine) -or ((MajorMinor (Get-EngineVersion $found)) -eq $WantEngine)
     if ($found) {
-        if ($Fix) {
+        if ($Fix -and $foundMatches) {
             [Environment]::SetEnvironmentVariable('UE_ROOT', $found, 'User')
             $env:UE_ROOT = $found
             Ok "UE_ROOT set to $found (new terminals pick it up)"
@@ -212,7 +213,8 @@ if ($UE) {
     }
     $assoc = ((Get-Content $Project -Raw) | ConvertFrom-Json).EngineAssociation
     $mm = MajorMinor $UEVersion
-    if ($UEVersion -and $assoc -ne $mm) {
+    $engineFitsCesium = (-not $WantEngine) -or ($mm -eq $WantEngine)
+    if ($UEVersion -and $assoc -ne $mm -and $engineFitsCesium) {
         if ($Fix) {
             $text = Get-Content $Project -Raw
             $text = [regex]::Replace($text, '"EngineAssociation"\s*:\s*"[^"]*"', "`"EngineAssociation`": `"$mm`"")
@@ -347,19 +349,23 @@ if (Test-Path $dll) { Ok "Game module built ($((Get-Item $dll).LastWriteTime))" 
 if ($Build) {
     Section 'Build'
     if (-not $UE) { Bad 'cannot build without Unreal Engine'; }
+    elseif ($WantEngine -and ((MajorMinor $UEVersion) -ne $WantEngine)) { Bad "skipping the build: Cesium needs Unreal $WantEngine and the engine found is $UEVersion" }
     else {
         $logDir = Join-Path $Root 'Saved\Logs'; New-Item -ItemType Directory -Force -Path $logDir | Out-Null
         $log = Join-Path $logDir 'wolf_build.log'
         Info "building WolfpackCityEditor Win64 Development (log: $log) ..."
         & (Join-Path $UE 'Engine\Build\BatchFiles\Build.bat') WolfpackCityEditor Win64 Development "-Project=$Project" -WaitMutex -NoHotReloadFromIDE 2>&1 | Tee-Object -FilePath $log | Out-Null
         $code = $LASTEXITCODE
-        $diag = Select-String -Path $log -Pattern '(error|warning) [A-Z]+\d+|: error|: warning' | Select-Object -First 60
+        $errs = @(Select-String -Path $log -Pattern 'error [A-Z]+\d+|: error|: fatal error|^ERROR|Error:|error LNK' | Select-Object -First 40)
+        $warns = @(Select-String -Path $log -Pattern 'warning [A-Z]+\d+|: warning' | Where-Object { $_.Path -and $_.Line -notmatch 'Plugins\\CesiumForUnreal' })
+        $diag = if ($code -eq 0) { $warns } else { $errs }
         if ($code -eq 0) {
             Ok 'Build succeeded'
             if ($diag) { Warn "$(@($diag).Count) warning line(s): see the log (CLAUDE.md rule 4: fix them)" }
         } else {
             Bad "Build failed (exit $code). First errors:"
-            $diag | ForEach-Object { Write-Host "    $($_.Line.Trim())" -ForegroundColor Red }
+            if (-not $errs) { $errs = @(Get-Content $log | Select-Object -Last 25 | ForEach-Object { [pscustomobject]@{ Line = $_ } }) }
+            $errs | ForEach-Object { Write-Host "    $($_.Line.Trim())" -ForegroundColor Red }
             Info "Paste $log (or these lines) to Claude to fix."
         }
     }
