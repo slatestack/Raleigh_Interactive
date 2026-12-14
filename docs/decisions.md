@@ -2,6 +2,13 @@
 
 Newest first. One short entry per task: what changed, why, and anything the next session must know.
 
+## 2026-12-14 — Editor scripts import their helper themselves
+
+On first launch create_level.py failed with "No module named 'wolf_editor'": the Python
+AdditionalPaths setting was in DefaultEditor.ini, but UPythonScriptPluginSettings is an Engine
+config class. Each Tools/editor script now puts its own folder on sys.path before importing
+wolf_editor, so no config is needed.
+
 ## 2026-12-14 — First successful build
 
 WolfpackCityEditor builds on Windows 11 with Unreal 5.8.4, Cesium for Unreal 2.32.0 (project plugin)

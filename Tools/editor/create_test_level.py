@@ -16,6 +16,18 @@ import math
 
 import unreal
 
+import os as _os
+import sys as _sys
+
+# Make the sibling helper module importable however this script is launched
+# (editor console, -ExecutePythonScript, or the headless commandlet).
+try:
+    _HERE = _os.path.dirname(_os.path.abspath(__file__))
+except NameError:
+    _HERE = _os.path.join(_os.path.abspath(unreal.Paths.project_dir()), "Tools", "editor")
+if _HERE not in _sys.path:
+    _sys.path.insert(0, _HERE)
+
 import wolf_editor as W
 
 LEVEL = f"{W.MAP_DIR}/L_Test_Movement"
