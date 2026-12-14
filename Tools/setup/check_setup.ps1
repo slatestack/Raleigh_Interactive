@@ -42,7 +42,7 @@ function Get-EngineVersion($ue) {
     return "$($v.MajorVersion).$($v.MinorVersion).$($v.PatchVersion)"
 }
 
-function Find-Engine {
+function Find-Engine([string]$Want) {
     $candidates = @()
     foreach ($hive in 'HKLM:\SOFTWARE\EpicGames\Unreal Engine', 'HKLM:\SOFTWARE\WOW6432Node\EpicGames\Unreal Engine') {
         if (Test-Path $hive) {
@@ -70,19 +70,31 @@ function Find-Engine {
             Get-ChildItem $base -Directory -Filter 'UE_5*' -ErrorAction SilentlyContinue | ForEach-Object { $candidates += $_.FullName }
         }
     }
-    $best = $null; $bestVer = [version]'0.0'
+    $best = $null; $bestVer = [version]'0.0'; $match = $null
     foreach ($c in ($candidates | Select-Object -Unique)) {
         $v = Get-EngineVersion $c
-        if ($v -and ([version]$v -gt $bestVer) -and (Test-Path (Join-Path $c 'Engine\Build\BatchFiles\Build.bat'))) {
-            $best = $c; $bestVer = [version]$v
-        }
+        if (-not $v -or -not (Test-Path (Join-Path $c 'Engine\Build\BatchFiles\Build.bat'))) { continue }
+        $script:AllEngines += "$v at $c"
+        if ($Want -and -not $match -and $v.StartsWith("$Want.")) { $match = $c }
+        if ([version]$v -gt $bestVer) { $best = $c; $bestVer = [version]$v }
     }
+    if ($match) { return $match }
     return $best
 }
+
+function MajorMinor($v) { if ($v) { return (($v -split '\.')[0..1]) -join '.' } return '' }
 
 Write-Host "Wolfpack City setup check  ($Root)" -ForegroundColor White
 
 # ---------------------------------------------------------------------------
+# A Cesium plugin unzipped into the project's Plugins folder pins the engine version.
+$script:AllEngines = @()
+$ProjectCesium = Get-ChildItem (Join-Path $Root 'Plugins') -Recurse -Depth 3 -Filter 'CesiumForUnreal.uplugin' -ErrorAction SilentlyContinue | Select-Object -First 1
+$WantEngine = ''
+if ($ProjectCesium) {
+    try { $WantEngine = MajorMinor ((Get-Content $ProjectCesium.FullName -Raw | ConvertFrom-Json).EngineVersion) } catch { }
+}
+
 Section 'Unreal Engine'
 $UE = $env:UE_ROOT
 if ($UERoot) {
@@ -96,18 +108,23 @@ if ($UE -and -not (Test-Path (Join-Path $UE 'Engine\Build\BatchFiles\Build.bat')
     Warn "UE_ROOT is set to '$UE' but that is not an engine folder."
     $UE = $null
 }
+if ($UE -and $WantEngine -and -not $UERoot -and ((MajorMinor (Get-EngineVersion $UE)) -ne $WantEngine)) {
+    Info "UE_ROOT points at $(Get-EngineVersion $UE) but the Cesium plugin is for $WantEngine; looking for a $WantEngine engine."
+    $UE = $null
+}
 if (-not $UE) {
-    $found = Find-Engine
+    $found = Find-Engine $WantEngine
     if ($found) {
         if ($Fix) {
             [Environment]::SetEnvironmentVariable('UE_ROOT', $found, 'User')
             $env:UE_ROOT = $found
             Ok "UE_ROOT set to $found (new terminals pick it up)"
         } else {
-            Warn "UE_ROOT is not set; found an engine at $found (run with -Fix to set it)"
+            Warn "UE_ROOT is not set (or is the wrong version); found an engine at $found (run with -Fix to use it)"
         }
         $UE = $found
     } else {
+        if ($script:AllEngines) { Info ("engines found: " + ($script:AllEngines -join '; ')) }
         Bad 'No Unreal Engine 5.x found. Epic Games Launcher > Unreal Engine > Library > Engine Versions > + > pick the newest 5.x > Install. If it is installed somewhere unusual, rerun with -UERoot "<folder that contains Engine>".'
     }
 } else {
@@ -117,13 +134,29 @@ $UEVersion = $null
 if ($UE) {
     $UEVersion = Get-EngineVersion $UE
     if ($UEVersion -and ([version]$UEVersion -ge [version]'5.7')) { Ok "Engine version $UEVersion" }
-    elseif ($UEVersion) { Warn "Engine version $UEVersion; the project targets 5.7 (newest 5.x). Older 5.x may need code fixes." }
+    elseif ($UEVersion) { Warn "Engine version $UEVersion; the project targets 5.7 or newer. Older 5.x may need code fixes." }
+    if ($WantEngine -and $UEVersion -and ((MajorMinor $UEVersion) -ne $WantEngine)) {
+        if ($script:AllEngines) { Info ("engines found: " + ($script:AllEngines -join '; ')) }
+        Bad "The Cesium plugin in Plugins\ is for Unreal $WantEngine, but the engine used is $UEVersion. Install Unreal $WantEngine too: Epic launcher > Develop > Tools > Unreal Engine > the gear next to Install > pick $WantEngine."
+    }
+    $assoc = ((Get-Content $Project -Raw) | ConvertFrom-Json).EngineAssociation
+    $mm = MajorMinor $UEVersion
+    if ($UEVersion -and $assoc -ne $mm) {
+        if ($Fix) {
+            $text = Get-Content $Project -Raw
+            $text = [regex]::Replace($text, '"EngineAssociation"\s*:\s*"[^"]*"', "`"EngineAssociation`": `"$mm`"")
+            [IO.File]::WriteAllText($Project, $text)
+            Ok "WolfpackCity.uproject now opens with Unreal $mm (was $assoc)"
+        } else {
+            Warn "WolfpackCity.uproject asks for Unreal $assoc but the engine is $mm (run with -Fix)"
+        }
+    }
     if (-not (Test-Path (Join-Path $UE 'Engine\Binaries\Win64\UnrealEditor.exe'))) { Bad "UnrealEditor.exe missing under $UE (incomplete install?)" }
 }
 
 # ---------------------------------------------------------------------------
 Section 'Cesium for Unreal plugin'
-$cesium = $null
+$cesium = $ProjectCesium
 $searchDirs = @((Join-Path $Root 'Plugins'))
 if ($UE) { $searchDirs += (Join-Path $UE 'Engine\Plugins\Marketplace'); $searchDirs += (Join-Path $UE 'Engine\Plugins') }
 foreach ($d in $searchDirs) {
