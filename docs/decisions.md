@@ -1,0 +1,36 @@
+# Decisions log
+
+Newest first. One short entry per task: what changed, why, and anything the next session must know.
+
+## 2026-12-14 — Phases 0–3 scaffolded (code only; not yet built on Windows)
+
+Status: written in a Linux container with no Unreal Engine, so the C++ has **not been compiled yet**.
+The first Windows session must build (CLAUDE.md rule 4) and fix whatever the compiler reports.
+The Python pipeline was tested (pytest, 9 tests) against synthetic OSM/DEM fixtures; it has not
+yet been run against live Overpass/USGS because those hosts were blocked in the container.
+
+- **Input without assets.** `AWolfPlayerController` builds the Enhanced Input mapping context and
+  actions in C++ from the spec table, so there are no IA_/IMC_ assets to click together. Look input
+  is scaled in C++ (`bEnableLegacyInputScales=False`).
+- **Cesium through reflection.** The game module does not link CesiumRuntime. Origin sync
+  (`CesiumGeoreference.OriginLatitude/Longitude/Height`), SunSky clock (`SolarTime`, `UpdateSun`),
+  tileset stats (`GetLoadProgress`) and `tilequality` use UPROPERTY/UFUNCTION names. If a Cesium
+  update renames one, the log says which property could not be read; nothing fails to build.
+- **Own geodesy instead of Cesium's.** `UWolfGeoLibrary` and `Tools/pipeline/geo.py` implement the
+  exact WGS84 -> ECEF -> ENU transform Cesium uses for a cartographic origin, so C++, Python and the
+  tiles agree without calling Cesium.
+- **Ground snapping.** Google tiles (and their physics meshes) arrive after BeginPlay. Spawning and
+  every teleport hover the player, trace down until the same walkable surface is seen twice 0.6 s
+  apart, then land. Timeout -> fly mode. This plus the fall guard covers the "falls through tiles" risk.
+- **Fallback POIs.** `data/processed/pois.json` is committed as a *fallback* (hand estimates,
+  `source: "fallback"`) so `tp` works before the pipeline runs. `build_all.py` overwrites it with
+  OSM-resolved positions. The landmark registry lives in `Tools/pipeline/landmarks.json`.
+- **Hillsborough Street strip** is resolved as "Hillsborough Street between its intersections with
+  Pullen Road and Oberlin Road", as the plan says. Note: Oberlin Road meets Hillsborough Street
+  *east* of the Belltower, while most of the shop strip lies *west* of it. Check this when the hero
+  zone polygon is drawn in Phase 4.
+- **Heightmap.** Resampled onto the ENU grid (north up, landscape-friendly sizes such as 2017/4033),
+  with the exact Landscape import Location/Scale written to `heightmap_hero.json`.
+- **Time of day / weather / HUD / save** were built early (Phase 5/8 groundwork) because they are
+  small and listed in the v1 scope; materials, Niagara rain and chime audio are optional soft
+  references that do nothing until the assets exist.

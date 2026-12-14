@@ -1,0 +1,186 @@
+{
+  "_comment": [
+    "Landmark registry from PLAN.md. This file is the source of truth for names, areas, priorities and aliases.",
+    "Coordinates are NOT taken from here: build_geojson.py resolves each landmark from OpenStreetMap using osm.name_patterns.",
+    "fallback.lat/lon are rough hand estimates used only to (a) pick the right OSM match when several share a name and",
+    "(b) keep the game playable before the pipeline has run. Entries that fall back are marked source=fallback in pois.json."
+  ],
+  "landmarks": [
+    {
+      "id": "belltower",
+      "name": "Memorial Belltower",
+      "aliases": ["bell", "tower", "origin"],
+      "area": "North Campus / Hillsborough St",
+      "priority": 1,
+      "notes": "World origin; hand-built Nanite mesh, chimes audio",
+      "osm": {"name_patterns": ["memorial bell ?tower", "^bell ?tower$"]},
+      "fallback": {"lat": 35.786290, "lon": -78.663780,
+                   "spawn": {"lat": 35.786065, "lon": -78.663780, "heading": 0.0}}
+    },
+    {
+      "id": "brickyard",
+      "name": "The Brickyard",
+      "aliases": ["brick"],
+      "area": "Central Campus",
+      "priority": 1,
+      "notes": "Huge open brick plaza; the signature walkable space",
+      "osm": {"name_patterns": ["brickyard"]},
+      "fallback": {"lat": 35.785800, "lon": -78.670200}
+    },
+    {
+      "id": "talley",
+      "name": "Talley Student Union",
+      "aliases": ["union", "tsu"],
+      "area": "Central Campus",
+      "priority": 1,
+      "notes": "Busy crowd hub, wolf statues nearby",
+      "osm": {"name_patterns": ["talley student (union|center)"]},
+      "fallback": {"lat": 35.783900, "lon": -78.675500}
+    },
+    {
+      "id": "dh_hill",
+      "name": "D. H. Hill Jr. Library",
+      "aliases": ["library", "dhhill", "hill"],
+      "area": "Central Campus",
+      "priority": 1,
+      "notes": "Faces the Brickyard",
+      "osm": {"name_patterns": ["d\\.? ?h\\.? hill", "hill (jr\\.? )?library"]},
+      "fallback": {"lat": 35.787300, "lon": -78.669900}
+    },
+    {
+      "id": "free_expression_tunnel",
+      "name": "Free Expression Tunnel",
+      "aliases": ["tunnel", "fet"],
+      "area": "Under the rail line, North to Central",
+      "priority": 1,
+      "notes": "Painted walls; use decals that change over time",
+      "osm": {"name_patterns": ["free expression tunnel"]},
+      "fallback": {"lat": 35.786300, "lon": -78.668300}
+    },
+    {
+      "id": "hillsborough_strip",
+      "name": "Hillsborough Street strip",
+      "aliases": ["hillsborough", "strip"],
+      "area": "North edge",
+      "priority": 1,
+      "notes": "Shops, traffic, crosswalks",
+      "osm": {
+        "kind": "street_between",
+        "street": "^hillsborough street$",
+        "from_cross_street": "^pullen road$",
+        "to_cross_street": "^oberlin road$"
+      },
+      "fallback": {"lat": 35.787800, "lon": -78.661000}
+    },
+    {
+      "id": "court_of_nc",
+      "name": "Court of North Carolina",
+      "aliases": ["court"],
+      "area": "North Campus",
+      "priority": 2,
+      "notes": "Lawn quad lined with old brick halls",
+      "osm": {"name_patterns": ["court of (north carolina|nc)"]},
+      "fallback": {"lat": 35.785400, "lon": -78.665600}
+    },
+    {
+      "id": "holladay",
+      "name": "Holladay Hall and 1911 Building",
+      "aliases": ["holladay", "1911"],
+      "area": "North Campus",
+      "priority": 2,
+      "notes": "Oldest buildings on campus",
+      "osm": {"name_patterns": ["^holladay hall$", "^1911 building$"]},
+      "fallback": {"lat": 35.785200, "lon": -78.663700}
+    },
+    {
+      "id": "reynolds",
+      "name": "Reynolds Coliseum and Carmichael Gym",
+      "aliases": ["reynolds", "carmichael", "gym"],
+      "area": "Central Campus",
+      "priority": 2,
+      "notes": "Sports cluster",
+      "osm": {"name_patterns": ["reynolds coliseum", "carmichael (gym|gymnasium)"]},
+      "fallback": {"lat": 35.783400, "lon": -78.670500}
+    },
+    {
+      "id": "doak_field",
+      "name": "Doak Field",
+      "aliases": ["doak", "baseball"],
+      "area": "West Campus",
+      "priority": 3,
+      "notes": "Baseball stadium",
+      "osm": {"name_patterns": ["doak field"]},
+      "fallback": {"lat": 35.786000, "lon": -78.679800}
+    },
+    {
+      "id": "hunt",
+      "name": "James B. Hunt Jr. Library",
+      "aliases": ["hunt library", "huntlib"],
+      "area": "Centennial Campus",
+      "priority": 2,
+      "notes": "Modern landmark; first Phase 7 hero zone",
+      "osm": {"name_patterns": ["hunt (jr\\.? )?library"]},
+      "fallback": {"lat": 35.769500, "lon": -78.676400}
+    },
+    {
+      "id": "lake_raleigh",
+      "name": "Lake Raleigh",
+      "aliases": ["lake"],
+      "area": "Centennial Campus",
+      "priority": 3,
+      "notes": "Water shader, trail",
+      "osm": {"name_patterns": ["^lake raleigh$"]},
+      "fallback": {"lat": 35.763000, "lon": -78.670000}
+    },
+    {
+      "id": "engineering_oval",
+      "name": "Engineering buildings, Oval",
+      "aliases": ["oval", "engineering", "centennial"],
+      "area": "Centennial Campus",
+      "priority": 3,
+      "notes": "",
+      "osm": {"name_patterns": ["^(centennial )?oval$", "engineering building (i|1)\\b"]},
+      "fallback": {"lat": 35.771400, "lon": -78.673500}
+    },
+    {
+      "id": "wolf_village",
+      "name": "Wolf Village",
+      "aliases": ["village"],
+      "area": "South Campus",
+      "priority": 3,
+      "notes": "Student apartments",
+      "osm": {"name_patterns": ["wolf village"]},
+      "fallback": {"lat": 35.772000, "lon": -78.685000}
+    },
+    {
+      "id": "carter_finley",
+      "name": "Carter-Finley Stadium",
+      "aliases": ["stadium", "carter", "finley"],
+      "area": "West of main campus",
+      "priority": 3,
+      "notes": "Google tiles only in v1",
+      "osm": {"name_patterns": ["carter.finley"]},
+      "fallback": {"lat": 35.800700, "lon": -78.719400}
+    },
+    {
+      "id": "arboretum",
+      "name": "JC Raulston Arboretum",
+      "aliases": ["raulston"],
+      "area": "West of main campus",
+      "priority": 3,
+      "notes": "Vegetation showcase later",
+      "osm": {"name_patterns": ["raulston arboretum"]},
+      "fallback": {"lat": 35.794000, "lon": -78.700000}
+    },
+    {
+      "id": "pullen_park",
+      "name": "Pullen Park",
+      "aliases": ["pullen", "park"],
+      "area": "East edge",
+      "priority": 3,
+      "notes": "Backdrop in v1",
+      "osm": {"name_patterns": ["^pullen park$"]},
+      "fallback": {"lat": 35.778300, "lon": -78.663100}
+    }
+  ]
+}
