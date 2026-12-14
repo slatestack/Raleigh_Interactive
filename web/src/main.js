@@ -2,15 +2,17 @@ import * as THREE from 'three';
 import { World } from './world.js';
 import { Player, TUNING } from './player.js';
 import { Sky } from './sky.js';
-import { Crowd } from './npc.js';
+import { Campus } from './people.js';
+import { Network } from './network.js';
+import { PlayerCar, Traffic, yawOf } from './traffic.js';
 import { HUD } from './hud.js';
 import { formatClock, raleighNow, raleighToUTC, sunPosition } from './solar.js';
 
 const ORIGIN = { lat: 35.78629, lon: -78.66378 };
 const QUALITY = {
-  low: { shadows: 0, ratio: 0.75, treeShadows: false, far: 1300, crowd: 30 },
-  medium: { shadows: 1024, ratio: 1.0, treeShadows: false, far: 1900, crowd: 60 },
-  high: { shadows: 2048, ratio: 1.5, treeShadows: true, far: 2600, crowd: 90 },
+  low: { shadows: 0, ratio: 0.75, treeShadows: false, far: 1300, people: 70, cars: 25 },
+  medium: { shadows: 1024, ratio: 1.0, treeShadows: false, far: 1900, people: 130, cars: 45 },
+  high: { shadows: 2048, ratio: 1.5, treeShadows: true, far: 2600, people: 200, cars: 70 },
 };
 const store = {
   get(k, d) { try { const v = localStorage.getItem(`wolfpack:${k}`); return v === null ? d : JSON.parse(v); } catch { return d; } },
@@ -69,7 +71,18 @@ async function start() {
   sky.setShadows(Q.shadows);
   const world = new World(data, scene, { treeShadows: Q.treeShadows });
   const player = new Player(world, scene, camera);
-  const crowd = new Crowd(world, scene, Q.crowd);
+  // Footpaths (and streets, less preferred) for students; streets for traffic; main streets for buses.
+  const walkNet = new Network(data.roads.filter((r) => r.k === 'path' || r.k === 'steps' || r.k === 'road'),
+    (r) => (r.k === 'road' ? (['primary', 'secondary'].includes(r.c) ? 2.5 : 1.5) : 1));
+  const driveNet = new Network(data.roads.filter((r) => r.k === 'road' && !['service', 'track', 'unknown', 'living_street'].includes(r.c)));
+  const busNet = new Network(data.roads.filter((r) => r.k === 'road' && ['primary', 'secondary', 'tertiary', 'residential', 'unclassified'].includes(r.c)));
+  // Population and traffic are fixed at load; a quality change applies to them on the next visit.
+  const campus = new Campus(world, scene, walkNet, Q.people);
+  const traffic = new Traffic(world, scene, driveNet, busNet, Q.cars, 4);
+  const car = new PlayerCar(world, scene);
+  let mode = 'foot'; // foot | drive | bus
+  let bus = null;
+  let lastLook = 0;
   const hud = new HUD(document.body, data, world);
   scene.fog.far = Q.far;
 
@@ -78,6 +91,7 @@ async function start() {
   const saved = store.get('position', null);
   if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) player.teleport(saved.x, saved.y, saved.heading || 0);
   else { player.teleport(belltower.sx, belltower.sy, belltower.heading); player.pitch = 0.22; }
+  car.summon(player.mapX, player.mapY, player.heading); // your car waits beside you
 
   // ---- game clock (Raleigh time) ---------------------------------------------------------
   const today = raleighNow();
@@ -115,8 +129,8 @@ async function start() {
   document.addEventListener('pointerlockerror', () => { dragLook = true; pauseHint.hidden = true; });
   document.addEventListener('mousemove', (e) => {
     if (!playing || hud.mapOpen) return;
-    if (document.pointerLockElement === canvas) player.look(e.movementX, e.movementY);
-    else if (dragging) { player.look(e.clientX - lastX, e.clientY - lastY); lastX = e.clientX; lastY = e.clientY; }
+    if (document.pointerLockElement === canvas) { player.look(e.movementX, e.movementY); lastLook = performance.now(); }
+    else if (dragging) { player.look(e.clientX - lastX, e.clientY - lastY); lastX = e.clientX; lastY = e.clientY; lastLook = performance.now(); }
   });
   canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
   window.addEventListener('mouseup', () => { dragging = false; });
@@ -131,12 +145,64 @@ async function start() {
     return bd < 12 ? best : null;
   }
   function travel(l) {
+    leaveVehicle(false);
     player.teleport(l.sx, l.sy, l.heading);
     if (world.heightAt(l.x, l.y) > 15) player.pitch = 0.22; // look up at tall landmarks
     hud.closeMap();
     hud.toast(`Travelled to ${l.name}`);
     if (playing && !dragLook) lockPointer();
   }
+  function enterCar() {
+    mode = 'drive';
+    player.model.visible = false;
+    player.yaw = yawOf(car.dx, car.dy);
+    hud.toast('Driving: W gas, S brake/reverse, A/D steer, Shift boost, Space handbrake. E to get out.', 4200);
+  }
+  function boardBus(b) {
+    mode = 'bus'; bus = b;
+    player.model.visible = false;
+    hud.toast(`On Campus ${b.n}. Press E to get off anywhere.`);
+  }
+  /** Step out of the car or bus beside it. */
+  function leaveVehicle(announce = true) {
+    if (mode === 'foot') return;
+    const v = mode === 'drive' ? car : bus;
+    const side = mode === 'drive' ? 2.4 : 2.6;
+    const rx = v.dy, ry = -v.dx; // right of travel
+    for (const sgn of [-1, 1]) {
+      const x = v.x - rx * side * sgn, y = v.y - ry * side * sgn;
+      if (!world.isBlocked(x, y, 0.6)) { player.teleport(x, y, player.heading); break; }
+    }
+    if (mode === 'drive') car.v = 0;
+    mode = 'foot'; bus = null;
+    player.model.visible = true;
+    if (announce) hud.toast('On foot');
+  }
+  function interact() {
+    if (hud.plaqueOpen) { hud.hidePlaque(); return; }
+    if (mode !== 'foot') { leaveVehicle(); return; }
+    if (car.placed && Math.hypot(car.x - player.mapX, car.y - player.mapY) < 4.5) { enterCar(); return; }
+    const b = traffic.nearestBus(player.mapX, player.mapY, 8);
+    if (b) { if (b.v < 1.5) boardBus(b); else hud.toast('Wait for the bus to stop'); return; }
+    const l = nearestLandmark();
+    if (l) { hud.showPlaque(l); return; }
+    const s = campus.nearest(player.mapX, player.mapY, 3.5);
+    if (s) hud.toast(campus.line(s, game.hours), 4500);
+  }
+  function promptText() {
+    if (hud.plaqueOpen) return '';
+    if (mode === 'drive') return '';
+    if (mode === 'bus') return 'E  ·  Get off the bus';
+    if (car.placed && Math.hypot(car.x - player.mapX, car.y - player.mapY) < 4.5) return 'E  ·  Drive your car';
+    const b = traffic.nearestBus(player.mapX, player.mapY, 8);
+    if (b) return b.v < 1.5 ? `E  ·  Board Campus ${b.n}` : `Campus ${b.n} is pulling in…`;
+    const l = nearestLandmark();
+    if (l) return `E  ·  Read about ${l.name}`;
+    const s = campus.nearest(player.mapX, player.mapY, 3.5);
+    if (s) return `E  ·  Talk to ${s.name}`;
+    return '';
+  }
+
   function toggleMap() {
     if (hud.mapOpen) { hud.closeMap(); if (!dragLook) lockPointer(); return; }
     hud.openMap(player);
@@ -147,15 +213,14 @@ async function start() {
     if (e.code in keymap) { input[keymap[e.code]] = true; if (playing) e.preventDefault(); }
     if (!playing || e.repeat) return;
     switch (e.code) {
-      case 'KeyE': {
-        if (hud.plaqueOpen) { hud.hidePlaque(); break; }
-        const l = nearestLandmark();
-        if (l) hud.showPlaque(l);
+      case 'KeyE': interact(); break;
+      case 'KeyV':
+        if (mode !== 'foot') break;
+        hud.toast(car.summon(player.mapX, player.mapY, player.heading) ? 'Your car is here. E to drive.' : 'No room for the car here');
         break;
-      }
       case 'Escape': if (hud.plaqueOpen) hud.hidePlaque(); if (hud.mapOpen) hud.closeMap(); break;
       case 'KeyM': toggleMap(); break;
-      case 'KeyF': hud.toast(player.toggleFly() ? 'Fly mode: Space up, C down, Shift fast. F to land.' : 'Walking'); break;
+      case 'KeyF': if (mode !== 'foot') break; hud.toast(player.toggleFly() ? 'Fly mode: Space up, C down, Shift fast. F to land.' : 'Walking'); break;
       case 'AltLeft': case 'KeyX': player.walkToggle = !player.walkToggle; hud.toast(player.walkToggle ? 'Walk' : 'Jog'); e.preventDefault(); break;
       case 'KeyT': game.hours = (game.hours + 1) % 24; hud.toast(`Time: ${formatClock(game.hours)}`); break;
       case 'KeyH': $('help').hidden = !$('help').hidden; break;
@@ -227,8 +292,19 @@ async function start() {
     const rawDt = clock.getDelta();
     const dt = Math.min(rawDt, 0.1);
     const t = clock.elapsedTime;
-    if (playing && !hud.mapOpen && !hud.plaqueOpen) player.update(dt, input);
-    else player.update(dt, {});
+    const active = playing && !hud.mapOpen && !hud.plaqueOpen;
+    let speed = 0;
+    if (mode === 'drive') {
+      car.update(dt, active ? input : {}, traffic.cars.concat(traffic.buses));
+      followVehicle(car, dt, 9, 0);
+      speed = Math.abs(car.v);
+    } else if (mode === 'bus') {
+      followVehicle(bus, dt, 16, 1.4);
+      speed = bus.v;
+    } else {
+      player.update(dt, active ? input : {});
+    }
+    hud.setSpeed(mode === 'foot' ? null : speed);
     game.hours += (dt * game.timeScale) / 3600;
     if (game.hours >= 24) game.hours -= 24;
     game.clockText = formatClock(game.hours);
@@ -241,10 +317,17 @@ async function start() {
     }
     sky.update(game.sun.azimuth, game.sun.elevation, focus, camera);
     world.update(t, sky.night, player.mapX, player.mapY);
-    crowd.update(dt, player.mapX, player.mapY);
+    const dtGame = (dt * game.timeScale) / 3600;
+    campus.update(dt, dtGame, game.hours, player.mapX, player.mapY, t);
+    const obstacles = campus.walkers();
+    if (mode === 'foot') obstacles.push({ x: player.mapX, y: player.mapY, r: 0.5 });
+    if (car.placed) obstacles.push({ x: car.x, y: car.y, r: 2.4 });
+    traffic.update(dt, obstacles, sky.night);
+    car.model.userData.lights.visible = sky.night > 0.3;
+    hud.dynamic = traffic.buses.map((b) => ({ x: b.x, y: b.y, color: '#ffb000', size: 5 }));
+    if (car.placed) hud.dynamic.push({ x: car.x, y: car.y, color: '#ffffff', size: 4 });
     hud.update(player, game);
-    const l = playing && !hud.plaqueOpen ? nearestLandmark() : null;
-    hud.setPrompt(l ? `E  ·  Read about ${l.name}` : '');
+    hud.setPrompt(playing ? promptText() : '');
     renderer.render(scene, camera);
     fpsAcc += rawDt; fpsN++;
     if (fpsAcc > 1) { $('fps').textContent = `${Math.round(fpsN / fpsAcc)} fps`; fpsAcc = 0; fpsN = 0; }
@@ -256,12 +339,29 @@ async function start() {
     }
     requestAnimationFrame(frame);
   }
+  /** Camera follows a vehicle; it swings in behind unless you looked around in the last 1.5 s. */
+  function followVehicle(v, dt, dist, lift) {
+    player.pos.set(v.x, lift, -v.y);
+    player.model.position.copy(player.pos);
+    if (performance.now() - lastLook > 1500) {
+      const want = yawOf(v.dx, v.dy);
+      const d = ((want - player.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+      player.yaw += d * (1 - Math.exp(-3 * dt));
+      player.pitch += (-0.2 - player.pitch) * (1 - Math.exp(-2 * dt));
+    }
+    const keep = player.camDist;
+    player.camDist = Math.max(keep, dist);
+    player.updateCamera(dt);
+    player.camDist = keep;
+  }
+
   game.sun = sunPosition(game.utc, ORIGIN.lat, ORIGIN.lon);
   loadBar.style.width = '100%';
   $('loading').hidden = true;
   startScreen.hidden = false;
   $('stats').textContent = `${data.buildings.length.toLocaleString()} buildings · ${data.roads.length.toLocaleString()} streets and paths · ${world.treeCount.toLocaleString()} trees`;
-  window.__wolf = { player, world, game, hud, renderer, travel, play, TUNING }; // handy for debugging in the console
+  window.__wolf = { player, world, game, hud, renderer, scene, camera, THREE, travel, play, TUNING, campus, traffic, car, walkNet, driveNet, busNet,
+    get mode() { return mode; }, interact }; // handy for debugging in the console
   frame();
 }
 

@@ -13,7 +13,7 @@ export class Sky {
       sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunGlow: { value: 1 },
     };
     const dome = new THREE.Mesh(
-      new THREE.SphereGeometry(3500, 32, 16),
+      new THREE.SphereGeometry(1000, 32, 16), // inside the camera far plane (the dome follows the camera)
       new THREE.ShaderMaterial({
         side: THREE.BackSide, depthWrite: false, fog: false, uniforms: this.uniforms,
         vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
@@ -33,7 +33,7 @@ export class Sky {
     // stars
     const n = 900, pos = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
-      const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = 3200;
+      const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = 950;
       const s = Math.sqrt(1 - u * u);
       pos.set([Math.cos(a) * s * r, Math.abs(u) * r, Math.sin(a) * s * r], i * 3);
     }

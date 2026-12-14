@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Wolfpack City</title>
-<meta name="claude:search" content="Wolfpack City is a stylized 3D open-world walking game of the NC State University campus in Raleigh, built from real map data. Walk, sprint, jump or fly between red-brick buildings, read landmark plaques and fast-travel from a campus map, with a day and night cycle. A low-poly, cartoon-style third-person exploration game in the browser.">
+<meta name="claude:search" content="Wolfpack City is a stylized 3D open-world walking game of the NC State University campus in Raleigh, built from real map data. Walk, drive a car, ride campus buses or fly between red-brick buildings while students go to class, read landmark plaques and fast-travel from a campus map, with a day and night cycle. A low-poly, cartoon-style third-person exploration game in the browser.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
@@ -58,6 +58,9 @@ h1,h2,.cond{font-family:"Barlow Condensed",Barlow,sans-serif}
 #plaque .area{margin:4px 0 12px;color:#7a1010;font-weight:600}
 #plaque p{margin:0 0 10px;font-size:17px}
 #plaque .hint{color:#6b655c;font-size:13px;margin:10px 0 0}
+#speedo{right:22px;bottom:70px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 14px 8px;text-align:center;min-width:96px}
+#speedo b{display:block;font:800 40px/1 "Barlow Condensed",sans-serif}
+#speedo span{font-size:12px;color:#bdb7ae;letter-spacing:.5px}
 #toasts{right:18px;top:62px;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
 .toast{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--red);border-radius:5px;padding:8px 14px;font-weight:600;transition:opacity .35s,transform .35s}
 .toast.out{opacity:0;transform:translateX(16px)}
@@ -102,13 +105,15 @@ h1,h2,.cond{font-family:"Barlow Condensed",Barlow,sans-serif}
   <div class="start-card">
     <span class="kicker">NC STATE · RALEIGH</span>
     <h1>Wolfpack City</h1>
-    <p>Explore the real NC State campus, built from open map data. Find the Belltower, the Brickyard and the Free Expression Tunnel, read their plaques, and fast-travel from the map.</p>
+    <p>Explore the real NC State campus, built from open map data. Students head to class, eat at Talley and hang out on the Brickyard. Walk, drive your car or ride a campus bus between the landmarks.</p>
     <div class="keys">
       <span><kbd>W A S D</kbd></span><span>Move · mouse to look</span>
       <span><kbd>Shift</kbd></span><span>Sprint</span>
       <span><kbd>Space</kbd></span><span>Jump</span>
-      <span><kbd>E</kbd></span><span>Read a landmark plaque</span>
+      <span><kbd>E</kbd></span><span>Read a plaque · talk to students</span>
       <span><kbd>M</kbd></span><span>Campus map and fast travel</span>
+      <span><kbd>V</kbd></span><span>Call your car · <kbd>E</kbd> to drive it</span>
+      <span><kbd>E</kbd></span><span>Board a campus bus when it stops</span>
       <span><kbd>F</kbd></span><span>Fly mode · <kbd>H</kbd> all controls</span>
     </div>
     <button id="play">Start exploring</button>
@@ -120,6 +125,7 @@ h1,h2,.cond{font-family:"Barlow Condensed",Barlow,sans-serif}
 <div class="hud" id="minimap-wrap"><canvas id="minimap" width="380" height="380"></canvas></div>
 <div class="hud" id="loc"><div id="loc-name">NC State University</div><div id="loc-clock"></div></div>
 <div class="hud" id="prompt" hidden></div>
+<div class="hud" id="speedo" hidden><b>0</b><span>mph</span></div>
 <div class="hud" id="plaque" hidden></div>
 <div class="hud" id="toasts"></div>
 <div class="hud" id="pause-hint" hidden>Click to keep playing</div>
@@ -134,7 +140,11 @@ h1,h2,.cond{font-family:"Barlow Condensed",Barlow,sans-serif}
     <span><kbd>Space</kbd></span><span>Jump (fly: up)</span>
     <span><kbd>C</kbd></span><span>Fly: down</span>
     <span><kbd>F</kbd></span><span>Fly mode on/off</span>
-    <span><kbd>E</kbd></span><span>Read landmark plaque</span>
+    <span><kbd>E</kbd></span><span>Plaque · talk · enter/exit car · board/leave bus</span>
+    <span><kbd>V</kbd></span><span>Call your car</span>
+    <span><kbd>W / S</kbd></span><span>Car: gas / brake, reverse</span>
+    <span><kbd>A / D</kbd></span><span>Car: steer</span>
+    <span><kbd>Space</kbd></span><span>Car: handbrake</span>
     <span><kbd>M</kbd></span><span>Map and fast travel</span>
     <span><kbd>T</kbd></span><span>Skip one hour</span>
     <span><kbd>B</kbd></span><span>Landmark beams</span>

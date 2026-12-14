@@ -2,6 +2,21 @@
 
 Newest first. One short entry per task: what changed, why, and anything the next session must know.
 
+## 2026-12-14 — Vehicles, buses and campus life
+
+- network.js builds walk / drive / bus graphs from the road and path polylines. Map lines often
+  meet mid-line or stop short, so lines are split at shared vertices and loose ends within 2 m are
+  snapped onto the nearest line: the footpath network went from 25% to 97% connected. A* routing.
+- people.js: 70/130/200 students (low/medium/high) living in real residence halls, with a day
+  schedule (classes out at :50, meals at dining halls 11-13:30 and 17-19:30, library, Brickyard
+  hangouts, gym, joggers, home at night). Drawn with 8 instanced meshes in total; talk with E.
+- traffic.js: 25/45/70 instanced cars on public streets (service drives excluded), driving on the
+  right, following each other and stopping for pedestrians and the player; 4 campus buses on main
+  streets that stop every 280-540 m (board with E when stopped). Routes are generic, not real
+  Wolfline routes. Your car: V to call, E to drive, arcade physics, building and vehicle collision.
+- Fixed a long-standing black blob in the sky: the sky dome (r = 3500 m) was beyond the camera far
+  plane; it is now 1000 m and follows the camera.
+
 ## 2026-12-14 — Switched to a browser game; Unreal removed
 
 The Unreal 5 + Cesium + Google Photorealistic 3D Tiles build crashed the GPU repeatedly on the

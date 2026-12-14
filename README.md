@@ -16,13 +16,14 @@ water and landmarks) is generated from open map data, so it runs on an ordinary 
   `npm run build` makes a static copy in `web/dist/` that any web host can serve.
 
 Controls: **WASD** move, **mouse** look (click the game first), **Shift** sprint, **Space** jump,
-**E** read a landmark plaque, **M** map and fast travel, **F** fly, **T** skip an hour, **H** all controls.
+**V** call your car, **E** drive / get out / board a bus / read a plaque / talk to a student,
+**M** map and fast travel, **F** fly, **T** skip an hour, **H** all controls.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `web/` | The game (Three.js + Vite). `src/world.js` builds the campus, `player.js` the character and camera, `hud.js` the compass/minimap/map, `sky.js` day and night, `npc.js` students walking. |
+| `web/` | The game (Three.js + Vite). `src/world.js` builds the campus, `player.js` the character and camera, `hud.js` the compass/minimap/map, `sky.js` day and night, `people.js` students and their schedules, `traffic.js` cars and buses, `network.js` road/path routing. |
 | `web/public/data/campus.json` | The campus map the game loads (generated, committed). |
 | `Tools/pipeline/` | Python that downloads the campus from Overture Maps and writes `campus.json`. |
 | `Tools/pipeline/landmarks.json` | Landmarks, their plaque text and how they are found in the data. |

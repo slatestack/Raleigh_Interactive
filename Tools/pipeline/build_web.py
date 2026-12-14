@@ -182,7 +182,11 @@ def main(argv=None):
             ring = list(poly.exterior.coords)
             r = stable_rand(props.get("id", name) or str(ring[0]))
             h = building_height(props, poly.area, r)
-            buildings.append({"h": round(min(h, 80.0), 1), "s": building_style(props, name), "n": name, "p": flat(ring, close=True)})
+            item = {"h": round(min(h, 80.0), 1), "s": building_style(props, name), "n": name, "p": flat(ring, close=True)}
+            cls = (props.get("class") or "").lower()
+            if cls:
+                item["c"] = cls
+            buildings.append(item)
             footprints.append((poly, name))
     # tallest last so the label lookup prefers... (order does not matter for rendering)
 

@@ -64,6 +64,8 @@ export class HUD {
     this.mapList = this.el('map-list');
     this.mapView = { cx: 0, cy: 0, zoom: 0.6 };
     this.miniZoom = 1.4; // pixels per metre on the minimap
+    this.speedo = this.el('speedo');
+    this.dynamic = []; // moving markers: buses, your car
     this.lastLoc = 0;
     this.buildCompass();
     this.buildMapList();
@@ -137,6 +139,13 @@ export class HUD {
       g.strokeStyle = '#1b1b1b'; g.lineWidth = 1.5;
       g.beginPath(); g.arc(rx, ry, 4.5, 0, Math.PI * 2); g.fill(); g.stroke();
     }
+    for (const m of this.dynamic) {
+      const dx = (m.x - player.mapX) * z, dy = -(m.y - player.mapY) * z;
+      const rx = dx * Math.cos(rot) - dy * Math.sin(rot), ry = dx * Math.sin(rot) + dy * Math.cos(rot);
+      if (Math.hypot(rx, ry) > size / 2 - 6) continue;
+      g.fillStyle = m.color; g.strokeStyle = '#1b1b1b'; g.lineWidth = 1.5;
+      g.fillRect(rx - m.size, ry - m.size, m.size * 2, m.size * 2); g.strokeRect(rx - m.size, ry - m.size, m.size * 2, m.size * 2);
+    }
     // player arrow (camera faces up; arrow shows the character's facing)
     const face = ((-player.facing * 180) / Math.PI) - player.heading;
     g.rotate((face * Math.PI) / 180);
@@ -147,6 +156,13 @@ export class HUD {
     const h = (player.heading * Math.PI) / 180, R = size / 2 - 12;
     g.fillStyle = '#cc0000'; g.font = 'bold 13px Barlow, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText('N', size / 2 - Math.sin(h) * R, size / 2 - Math.cos(h) * R);
+  }
+
+  /** Speedometer in mph; null hides it. */
+  setSpeed(ms) {
+    if (ms === null) { this.speedo.hidden = true; return; }
+    this.speedo.hidden = false;
+    this.speedo.firstChild.textContent = Math.round(Math.abs(ms) * 2.237);
   }
 
   setPrompt(text) {
@@ -209,6 +225,12 @@ export class HUD {
         g.fillStyle = '#1b1b1b'; g.fillText(l.name, sx + 11 * dpr, sy);
       }
       this.mapHits.push({ l, x: sx / dpr, y: sy / dpr });
+    }
+    for (const m of this.dynamic) {
+      const [sx, sy] = S(m.x, m.y);
+      g.fillStyle = m.color; g.strokeStyle = '#1b1b1b'; g.lineWidth = 2 * dpr;
+      const r = (m.size + 2) * dpr;
+      g.fillRect(sx - r, sy - r, r * 2, r * 2); g.strokeRect(sx - r, sy - r, r * 2, r * 2);
     }
     const p = this.mapPlayer;
     if (p) {
