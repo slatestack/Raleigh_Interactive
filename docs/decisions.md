@@ -4,7 +4,8 @@ Newest first. One short entry per task: what changed, why, and anything the next
 
 ## 2026-12-14 — Engine version follows Cesium
 
-Cesium for Unreal has no 5.9 build yet, so the project stays on Unreal 5.7 (installed next to 5.9).
+Cesium for Unreal v2.32.0 ships for Unreal 5.6–5.8 (no 5.9), so the project uses the newest of those
+(5.8, installed next to 5.9).
 `check_setup.ps1` reads the engine version of a Cesium plugin unzipped into `Plugins/`, picks the
 matching installed engine, and with -Fix sets UE_ROOT and the .uproject EngineAssociation to it.
 

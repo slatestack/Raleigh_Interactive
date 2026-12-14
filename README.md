@@ -30,7 +30,7 @@ powershell -ExecutionPolicy Bypass -File Tools/setup/check_setup.ps1 -Fix -Build
 
 It reports each prerequisite as OK / WARN / FAIL with the exact fix. By hand:
 
-1. Do `docs/setup_checklist.md` steps 1, 2, 5–10 (Unreal 5.7, Visual Studio, Cesium for Unreal,
+1. Do `docs/setup_checklist.md` steps 1, 2, 5–10 (Unreal 5.8, Visual Studio, Cesium for Unreal,
    build, open, Third Person pack, Cesium ion sign-in + project token).
 2. In the editor: **Window > Output Log**, input box on **Cmd**, type
    `py "Tools/editor/create_level.py"` and press Enter.

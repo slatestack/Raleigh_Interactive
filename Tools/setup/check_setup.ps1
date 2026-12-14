@@ -70,6 +70,30 @@ function Find-Engine([string]$Want) {
             Get-ChildItem $base -Directory -Filter 'UE_5*' -ErrorAction SilentlyContinue | ForEach-Object { $candidates += $_.FullName }
         }
     }
+    # Epic Games Launcher per-app manifests (works for the new launcher too).
+    $manifests = if ($env:ProgramData) { Join-Path $env:ProgramData 'Epic\EpicGamesLauncher\Data\Manifests' } else { '' }
+    if ($manifests -and (Test-Path $manifests)) {
+        Get-ChildItem $manifests -Filter '*.item' -ErrorAction SilentlyContinue | ForEach-Object {
+            try {
+                $m = Get-Content $_.FullName -Raw | ConvertFrom-Json
+                if ($m.InstallLocation -and (Test-Path (Join-Path $m.InstallLocation 'Engine\Build\Build.version'))) { $candidates += $m.InstallLocation }
+            } catch { }
+        }
+    }
+    # Engines registered by the editor itself (source builds, some launcher installs).
+    if (Test-Path 'HKCU:\Software\Epic Games\Unreal Engine\Builds') {
+        (Get-ItemProperty 'HKCU:\Software\Epic Games\Unreal Engine\Builds' -ErrorAction SilentlyContinue).PSObject.Properties |
+            Where-Object { $_.Name -notlike 'PS*' } | ForEach-Object { $candidates += $_.Value }
+    }
+    # Last resort: look a few folders deep on every drive for an Unreal engine folder.
+    $known = @($candidates | Where-Object { $_ -and (Test-Path (Join-Path $_ 'Engine\Build\Build.version')) })
+    if ($known.Count -eq 0) {
+        Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue | Where-Object { $_.Root -match '^[A-Z]:\\$' } | ForEach-Object {
+            Get-ChildItem $_.Root -Directory -Recurse -Depth 3 -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -match '^(UE_?5|Unreal ?Engine)' -and (Test-Path (Join-Path $_.FullName 'Engine\Build\Build.version')) } |
+                ForEach-Object { $candidates += $_.FullName }
+        }
+    }
     $best = $null; $bestVer = [version]'0.0'; $match = $null
     foreach ($c in ($candidates | Select-Object -Unique)) {
         $v = Get-EngineVersion $c
@@ -90,6 +114,11 @@ Write-Host "Wolfpack City setup check  ($Root)" -ForegroundColor White
 # -Fix: download Cesium for Unreal from its GitHub releases into Plugins\ when it is not there yet,
 # choosing the newest engine version that both Cesium ships and this PC has installed.
 $script:AllEngines = @()
+$cesiumDir = Join-Path $Root 'Plugins\CesiumForUnreal'
+if ($Fix -and (Test-Path (Join-Path $cesiumDir 'CesiumForUnreal.uplugin')) -and -not (Test-Path (Join-Path $cesiumDir 'Binaries')) -and -not (Test-Path (Join-Path $cesiumDir '.wolf_asset'))) {
+    Info 'Plugins\CesiumForUnreal is the source-only package; replacing it with the prebuilt one.'
+    Remove-Item $cesiumDir -Recurse -Force
+}
 if ($Fix -and -not (Get-ChildItem (Join-Path $Root 'Plugins') -Recurse -Depth 3 -Filter 'CesiumForUnreal.uplugin' -ErrorAction SilentlyContinue)) {
     Section 'Installing Cesium for Unreal'
     try {
@@ -103,7 +132,9 @@ if ($Fix -and -not (Get-ChildItem (Join-Path $Root 'Plugins') -Recurse -Depth 3 
         Info "Cesium $($release.tag_name) is built for Unreal: $($offered -join ', '). Installed here: $(if ($installed) { $installed -join ', ' } else { 'none found' })"
         $pick = $installed | Where-Object { $offered -contains $_ } | Select-Object -First 1
         if (-not $pick) { $pick = $offered | Select-Object -First 1 }
-        $asset = $zips | Where-Object { $_.name -like ("CesiumForUnreal-" + ($pick -replace '\.', '') + "-*") } | Select-Object -First 1
+        $forPick = @($zips | Where-Object { $_.name -like ("CesiumForUnreal-" + ($pick -replace '\.', '') + "-*") })
+        $asset = $forPick | Where-Object { $_.name -notmatch 'SourceOnly' } | Select-Object -First 1
+        if (-not $asset) { $asset = $forPick | Select-Object -First 1 }
         $tmp = Join-Path $env:TEMP $asset.name
         Info "downloading $($asset.name) ($([math]::Round($asset.size / 1MB)) MB) ..."
         Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $tmp
@@ -114,10 +145,11 @@ if ($Fix -and -not (Get-ChildItem (Join-Path $Root 'Plugins') -Recurse -Depth 3 
         Expand-Archive -Path $tmp -DestinationPath $unzip -Force
         $up = Get-ChildItem $unzip -Recurse -Filter 'CesiumForUnreal.uplugin' | Select-Object -First 1
         Move-Item $up.DirectoryName (Join-Path $pluginsDir 'CesiumForUnreal')
+        Set-Content -Path (Join-Path $pluginsDir 'CesiumForUnreal\.wolf_asset') -Value $asset.name
         Remove-Item $tmp, $unzip -Recurse -Force -ErrorAction SilentlyContinue
         Ok "Cesium for Unreal $($release.tag_name) for Unreal $pick installed in Plugins\CesiumForUnreal"
         if ($installed -notcontains $pick) {
-            Bad "Cesium needs Unreal $pick, which is not installed. Epic launcher > Develop > Tools > Unreal Engine > gear next to Install > $pick > Install, then run this again."
+            Bad "Cesium needs Unreal $pick, which is not installed. Epic launcher > Develop > Tools > 'Unreal Engine' card > the gear next to Install > choose $pick > Install. Then run this again."
         }
     } catch {
         Warn "Could not download Cesium automatically: $($_.Exception.Message)"

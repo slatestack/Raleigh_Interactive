@@ -2,8 +2,8 @@
 
 Done when: the project builds from the command line and opens in the editor.
 
-1. Install **Unreal Engine 5.7** (the newest version Cesium for Unreal supports; it can sit next to 5.9) from the Epic Games Launcher.
-   Set the environment variable `UE_ROOT` to its folder, e.g. `C:\Program Files\Epic Games\UE_5.7`.
+1. Install **Unreal Engine 5.8** (the newest version Cesium for Unreal supports; it can sit next to 5.9) from the Epic Games Launcher.
+   Set the environment variable `UE_ROOT` to its folder, e.g. `C:\Program Files\Epic Games\UE_5.8`.
 2. Install **Visual Studio 2022** with workloads "Game development with C++" and
    "Desktop development with C++" (include the Windows 10/11 SDK).
 3. Install **Git** and **Git LFS**, then in this repo run `git lfs install`.
@@ -12,7 +12,7 @@ Done when: the project builds from the command line and opens in the editor.
    py -3.11 -m venv Tools/pipeline/.venv
    Tools/pipeline/.venv/Scripts/pip install -r Tools/pipeline/requirements.txt
    ```
-5. Cesium for Unreal for 5.7: download `CesiumForUnreal-57-*.zip` from github.com/CesiumGS/cesium-unreal/releases and unzip it so that `Plugins\CesiumForUnreal\CesiumForUnreal.uplugin` exists (or Fab > "Install to Engine" > 5.7).
+5. Cesium for Unreal for 5.8 (check_setup.ps1 -Fix does this): download `CesiumForUnreal-58-*.zip` from github.com/CesiumGS/cesium-unreal/releases and unzip it so that `Plugins\CesiumForUnreal\CesiumForUnreal.uplugin` exists (or Fab > "Install to Engine" > 5.8).
 6. Right-click `WolfpackCity.uproject` > **Generate Visual Studio project files**.
 7. Build from a terminal in the repo root:
    ```powershell
