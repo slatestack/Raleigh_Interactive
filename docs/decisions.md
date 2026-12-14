@@ -2,6 +2,21 @@
 
 Newest first. One short entry per task: what changed, why, and anything the next session must know.
 
+## 2026-12-14 — Polish pass ("less wonky, less blocky")
+
+- figure.js: rounded people (capsule body and limbs, sphere head, hair cap, shoes, backpack),
+  smooth shading, shared by the player, the instanced students and indoor people; the stride
+  eases in and out instead of snapping.
+- Cars are extruded side profiles (hood, windshield, roofline, trunk) with bevelled edges,
+  tinted glass and hubcaps; buses get rounded corners and a wrap-around window band.
+- Trees: welded icosahedron lobes (smooth normals, same triangle count) and layered pines;
+  capped at 3k/6k/9k by quality and split into 512 m patches so off-screen ones are culled.
+- Buildings: projecting cornice (front, top, soffit) and a stone base; curbs along streets.
+- Rendering: NeutralToneMapping; shadow map 2048 over +/-85 m (medium) snapped to texels in
+  light space so shadows do not shimmer; camera near 0.5 / far = fog + 300 against depth flicker;
+  FOV 60 (52 indoors, pitch -0.55) so walls lean less; camera wall-avoidance eases in fast and
+  out slowly, look-at point smoothed, rotation direct.
+
 ## 2026-12-14 — Realistic facades and enterable buildings
 
 - textures.js draws a 4x4 atlas (1024 px) of facade, roof and door tiles plus a glow twin for

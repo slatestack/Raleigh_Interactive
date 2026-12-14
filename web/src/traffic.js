@@ -11,14 +11,52 @@ const UP = new THREE.Vector3(0, 1, 0);
 function rnd(i) { const s = Math.sin(i * 57.3 + 7.7) * 43758.5453; return s - Math.floor(s); }
 export const yawOf = (dx, dy) => Math.atan2(-dx, dy);
 
+/** Extrude a side profile (points as [along, up], front = negative along) to a given width. */
+function profile(points, width, bevel = 0.07) {
+  const shape = new THREE.Shape();
+  shape.moveTo(points[0][0], points[0][1]);
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i];
+    if (p.length === 4) shape.quadraticCurveTo(p[0], p[1], p[2], p[3]);
+    else shape.lineTo(p[0], p[1]);
+  }
+  shape.closePath();
+  const g = new THREE.ExtrudeGeometry(shape, { depth: width - 2 * bevel, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: 8 });
+  g.rotateY(-Math.PI / 2);                 // shape x -> model z (length), extrusion -> model x
+  g.translate((width - 2 * bevel) / 2, 0, 0);
+  g.computeVertexNormals();
+  return g;
+}
+
+function paintGeo(geo, c) {
+  const n = geo.attributes.position.count;
+  geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(c), 3));
+  return geo;
+}
+
+let carCache = null;
 function carGeometries() {
-  const body = new THREE.BoxGeometry(1.9, 0.8, 4.4).translate(0, 0.72, 0);
-  const cabin = new THREE.BoxGeometry(1.72, 0.72, 2.3).translate(0, 1.47, 0.25);
-  const wheel = (x, z) => new THREE.CylinderGeometry(0.36, 0.36, 0.26, 10).rotateZ(Math.PI / 2).translate(x, 0.36, z);
-  const wheels = mergeGeometries([wheel(-0.92, -1.4), wheel(0.92, -1.4), wheel(-0.92, 1.45), wheel(0.92, 1.45)]);
-  const lights = mergeGeometries([new THREE.BoxGeometry(0.42, 0.16, 0.05).translate(-0.62, 0.86, -2.21),
-    new THREE.BoxGeometry(0.42, 0.16, 0.05).translate(0.62, 0.86, -2.21)]);
-  return { body, cabin, wheels, lights };
+  if (carCache) return carCache;
+  // side silhouette: bumper, hood, windshield, roof, rear window, trunk
+  const body = profile([
+    [-2.15, 0.3], [-2.28, 0.32, -2.28, 0.58], [-2.25, 0.8, -2.0, 0.85], [-1.05, 0.95],
+    [-0.38, 1.4], [-0.25, 1.47, -0.05, 1.47], [0.65, 1.47], [0.85, 1.46, 0.95, 1.36],
+    [1.55, 1.0], [2.12, 0.96], [2.3, 0.92, 2.27, 0.6], [2.25, 0.32, 2.12, 0.3],
+  ], 1.84);
+  // tinted glass: wraps the cabin slightly outside the body so it shows on every side
+  const cabin = profile([
+    [-1.08, 0.93], [-0.42, 1.43], [-0.3, 1.38], [0.72, 1.38], [0.9, 1.43], [1.6, 1.0], [1.5, 0.95],
+  ], 1.9, 0);
+  const wheel = (x, z) => [
+    paintGeo(new THREE.CylinderGeometry(0.34, 0.34, 0.24, 20).rotateZ(Math.PI / 2).translate(x, 0.34, z), 0.14),
+    paintGeo(new THREE.CylinderGeometry(0.2, 0.2, 0.25, 16).rotateZ(Math.PI / 2).translate(x, 0.34, z), 0.78),
+  ];
+  const wheels = mergeGeometries([...wheel(-0.86, -1.38), ...wheel(0.86, -1.38), ...wheel(-0.86, 1.42), ...wheel(0.86, 1.42)]);
+  const lamp = (x) => new THREE.CapsuleGeometry(0.09, 0.22, 3, 8).rotateZ(Math.PI / 2).translate(x, 0.72, -2.24);
+  const lights = mergeGeometries([lamp(-0.6), lamp(0.6)]);
+  carCache = { body, cabin, wheels, lights };
+  for (const g of Object.values(carCache)) g.userData.shared = true; // never disposed
+  return carCache;
 }
 
 export function makeCarModel(color = 0xcc0000, stripe = true) {
@@ -26,9 +64,11 @@ export function makeCarModel(color = 0xcc0000, stripe = true) {
   const geo = carGeometries();
   const add = (geom, mat) => { const m = new THREE.Mesh(geom, mat); m.castShadow = true; g.add(m); return m; };
   add(geo.body, new THREE.MeshLambertMaterial({ color }));
-  add(geo.cabin, new THREE.MeshLambertMaterial({ color: 0x27313b }));
-  add(geo.wheels, new THREE.MeshLambertMaterial({ color: 0x1a1a1a }));
-  if (stripe) add(new THREE.BoxGeometry(0.5, 0.02, 4.42).translate(0, 1.13, 0), new THREE.MeshLambertMaterial({ color: 0xffffff }));
+  add(geo.cabin, new THREE.MeshLambertMaterial({ color: 0x1f2a33 }));
+  add(geo.wheels, new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }));
+  if (stripe) {
+    for (const x of [-0.16, 0.16]) add(new THREE.BoxGeometry(0.14, 0.02, 1.2).translate(x, 0.965, -1.6).rotateX(0), new THREE.MeshLambertMaterial({ color: 0xffffff }));
+  }
   const lights = add(geo.lights, new THREE.MeshBasicMaterial({ color: 0xfff1c4 }));
   g.userData.lights = lights;
   return g;
@@ -37,15 +77,18 @@ export function makeCarModel(color = 0xcc0000, stripe = true) {
 function makeBusModel(n) {
   const g = new THREE.Group();
   const add = (geom, color, basic = false) => {
-    const m = new THREE.Mesh(geom, basic ? new THREE.MeshBasicMaterial({ color }) : new THREE.MeshLambertMaterial({ color }));
+    const m = new THREE.Mesh(geom, basic ? new THREE.MeshBasicMaterial({ color }) : new THREE.MeshLambertMaterial({ color, vertexColors: !!geom.attributes.color }));
     m.castShadow = true; g.add(m); return m;
   };
-  add(new THREE.BoxGeometry(2.55, 2.5, 12).translate(0, 1.75, 0), 0xcc0000);
-  add(new THREE.BoxGeometry(2.6, 0.9, 10.6).translate(0, 2.25, 0.3), 0x22303a);   // window band
-  add(new THREE.BoxGeometry(2.5, 0.25, 11.8).translate(0, 3.1, 0), 0xf4f1ec);      // white roof
-  add(new THREE.BoxGeometry(2.3, 1.1, 0.08).translate(0, 2.2, -6.02), 0x22303a);  // windshield
-  const wheel = (x, z) => new THREE.CylinderGeometry(0.5, 0.5, 0.3, 12).rotateZ(Math.PI / 2).translate(x, 0.5, z);
-  add(mergeGeometries([wheel(-1.2, -4), wheel(1.2, -4), wheel(-1.2, 3.8), wheel(1.2, 3.8)]), 0x1a1a1a);
+  add(profile([[-5.95, 0.32], [-6.05, 0.32, -6.05, 0.6], [-6.1, 2.6], [-6.05, 3.2, -5.6, 3.22], [5.7, 3.22], [6.05, 3.2, 6.05, 2.8], [6.05, 0.6], [6.05, 0.32, 5.9, 0.32]], 2.55, 0.1), 0xcc0000);
+  add(profile([[-6.16, 1.35], [-6.17, 2.85], [5.55, 2.85], [5.55, 1.75], [-4.9, 1.75], [-5.2, 1.35]], 2.62, 0), 0x1c2731);   // windshield + window band
+  add(new THREE.BoxGeometry(2.3, 0.08, 11.2).translate(0, 3.27, 0), 0xf4f1ec);       // white roof
+  add(new THREE.BoxGeometry(2.62, 0.28, 11.6).translate(0, 0.62, 0), 0xf4f1ec);      // white skirt stripe
+  const wheel = (x, z) => [
+    paintGeo(new THREE.CylinderGeometry(0.5, 0.5, 0.3, 22).rotateZ(Math.PI / 2).translate(x, 0.5, z), 0.14),
+    paintGeo(new THREE.CylinderGeometry(0.28, 0.28, 0.31, 16).rotateZ(Math.PI / 2).translate(x, 0.5, z), 0.75),
+  ];
+  add(mergeGeometries([...wheel(-1.16, -4), ...wheel(1.16, -4), ...wheel(-1.16, 3.8), ...wheel(1.16, 3.8)]), 0xffffff);
   // destination sign
   const c = document.createElement('canvas'); c.width = 256; c.height = 40;
   const x = c.getContext('2d');
@@ -54,10 +97,10 @@ function makeBusModel(n) {
   x.fillText(`CAMPUS ${n}`, 128, 21);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.3), new THREE.MeshBasicMaterial({ map: tex }));
-  sign.position.set(0, 2.85, -6.07); sign.rotation.y = Math.PI;
+  sign.position.set(0, 2.98, -6.2); sign.rotation.y = Math.PI;
   g.add(sign);
-  const lights = add(mergeGeometries([new THREE.BoxGeometry(0.4, 0.2, 0.05).translate(-0.9, 0.9, -6.02),
-    new THREE.BoxGeometry(0.4, 0.2, 0.05).translate(0.9, 0.9, -6.02)]), 0xfff1c4, true);
+  const lamp = (lx) => new THREE.CapsuleGeometry(0.11, 0.3, 3, 8).rotateZ(Math.PI / 2).translate(lx, 0.95, -6.13);
+  const lights = add(mergeGeometries([lamp(-0.85), lamp(0.85)]), 0xfff1c4, true);
   g.userData.lights = lights;
   return g;
 }
@@ -121,7 +164,7 @@ export class Traffic {
     const geo = carGeometries();
     const lam = (c) => new THREE.MeshLambertMaterial({ color: c });
     const mk = (g, m) => { const x = new THREE.InstancedMesh(g, m, count); x.castShadow = true; x.frustumCulled = false; scene.add(x); return x; };
-    this.inst = { body: mk(geo.body, lam(0xffffff)), cabin: mk(geo.cabin, lam(0x27313b)), wheels: mk(geo.wheels, lam(0x1a1a1a)),
+    this.inst = { body: mk(geo.body, lam(0xffffff)), cabin: mk(geo.cabin, lam(0x1f2a33)), wheels: mk(geo.wheels, new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true })),
       lights: mk(geo.lights, new THREE.MeshBasicMaterial({ color: 0xfff1c4 })) };
     const col = new THREE.Color();
     this.cars = [];

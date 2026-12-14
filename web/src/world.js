@@ -2,6 +2,7 @@
 // the Belltower and landmark markers, plus the 2D collision/lookup grids the game uses.
 // World axes: x = east (m), y = up, z = -north.
 import * as THREE from 'three';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { makeAtlas, useAtlas } from './textures.js';
 import { addDetailedBuilding, chooseDoor, familyOf } from './buildings.js';
 
@@ -15,6 +16,7 @@ const AREA_COLOR = {
   woods: 0x4f7a3a, dirt: 0xb59a74, grass: 0x7fae4f, pitch: 0x5fa845, track: 0xb5553e,
   parking: 0x8d8f94, plaza: 0xc98b6c, water: 0x3f8fc4, pool: 0x5cc4e0,
 };
+const CURB = new THREE.Color(0xc9c6bd);
 const ROAD_COLOR = { road: 0x4a4d55, path: 0xe2d7c1, steps: 0xd0c4ad, rail: 0x6b5a4a, stream: 0x4b97c9 };
 
 // ---------------------------------------------------------------------------------
@@ -228,15 +230,21 @@ function makeBelltower(footprint) {
 // ---------------------------------------------------------------------------------
 function makeTrees(positions, shadows) {
   const n = positions.length;
-  const trunkGeo = new THREE.CylinderGeometry(0.18, 0.28, 2.4, 5);
-  trunkGeo.translate(0, 1.2, 0);
-  const roundGeo = new THREE.IcosahedronGeometry(2.3, 0);
-  roundGeo.translate(0, 3.9, 0);
-  const pineGeo = new THREE.ConeGeometry(1.9, 5.5, 6);
-  pineGeo.translate(0, 4.4, 0);
+  const trunkGeo = new THREE.CylinderGeometry(0.16, 0.26, 2.6, 8);
+  trunkGeo.translate(0, 1.3, 0);
+  // leafy crown: a few overlapping soft blobs, smooth-shaded
+  // weld each lobe's vertices so normals are shared: soft, round shading at the same triangle count
+  const blob = (r, x, y, z) => { const g = mergeVertices(new THREE.IcosahedronGeometry(r, 1).deleteAttribute('uv').deleteAttribute('normal')); g.computeVertexNormals(); return g.translate(x, y, z); };
+  const roundGeo = mergeGeometries([blob(2.0, 0, 4.1, 0), blob(1.45, 1.0, 3.6, 0.3), blob(1.4, -0.9, 3.7, -0.35)]);
+  // pine: three stacked cones
+  const pineGeo = mergeGeometries([
+    new THREE.ConeGeometry(1.9, 2.8, 10).translate(0, 3.0, 0),
+    new THREE.ConeGeometry(1.5, 2.5, 10).translate(0, 4.4, 0),
+    new THREE.ConeGeometry(1.05, 2.2, 10).translate(0, 5.7, 0),
+  ]);
   const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshLambertMaterial({ color: 0x6b4a32 }), n);
-  const rounds = new THREE.InstancedMesh(roundGeo, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), n);
-  const pines = new THREE.InstancedMesh(pineGeo, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), n);
+  const rounds = new THREE.InstancedMesh(roundGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), n);
+  const pines = new THREE.InstancedMesh(pineGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), n);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
   const col = new THREE.Color();
   let nr = 0, np = 0;
@@ -258,6 +266,7 @@ function makeTrees(positions, shadows) {
   rounds.count = nr; pines.count = np;
   for (const mesh of [trunks, rounds, pines]) {
     mesh.castShadow = shadows; mesh.receiveShadow = false;
+    mesh.computeBoundingSphere();
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
@@ -292,6 +301,7 @@ export class World {
     this.buildAreas();
     this.buildRoads();
     this.buildBuildings();
+    this.treeLimit = opts.treeLimit ?? 6000;
     this.buildTrees(opts.treeShadows ?? false);
     this.buildLandmarks();
   }
@@ -346,6 +356,7 @@ export class World {
       const target = isRoad ? roads : paths;
       const b = target.get(r.p[0], r.p[1]);
       addRibbon(b, r.p, r.w, LAYER_Y[k] ?? LAYER_Y.road, col, true);
+      if (k === 'road' && r.w >= 5) addRibbon(paths.get(r.p[0], r.p[1]), r.p, r.w + 0.8, LAYER_Y.road - 0.012, CURB, true); // curb edge
       if (k === 'road' && r.w >= 9) addDashes(marks.get(r.p[0], r.p[1]), r.p, LAYER_Y.marking, r.w >= 11 ? yellow : white);
       if (k === 'rail') addDashes(marks.get(r.p[0], r.p[1]), r.p, LAYER_Y.marking, new THREE.Color(0x3b2f26), 0.25, 0.45, 2.4);
       let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
@@ -475,13 +486,23 @@ export class World {
         acc = (acc + len) % 14;
       }
     }
-    this.treeCount = out.length;
-    this.trees = makeTrees(out.slice(0, 9000), shadows);
+    this.treeCount = Math.min(out.length, this.treeLimit);
+    // keep an even spread when capping, and split into 512 m patches so off-screen ones are skipped
+    const step = out.length / this.treeCount;
+    const patches = new Map();
+    for (let i = 0; i < this.treeCount; i++) {
+      const t = out[Math.floor(i * step)];
+      const k = `${Math.floor(t[0] / 512)},${Math.floor(t[1] / 512)}`;
+      if (!patches.has(k)) patches.set(k, []);
+      patches.get(k).push(t);
+    }
+    this.trees = new THREE.Group();
+    for (const list of patches.values()) this.trees.add(makeTrees(list, shadows));
     this.group.add(this.trees);
   }
 
   setTreeShadows(on) {
-    if (this.trees) for (const m of this.trees.children) m.castShadow = on;
+    if (this.trees) this.trees.traverse((m) => { if (m.isMesh) m.castShadow = on; });
   }
 
   heightAt(x, y) {

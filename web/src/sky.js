@@ -57,8 +57,12 @@ export class Sky {
     this.night = 0;
   }
 
-  setShadows(size) {
+  setShadows(size, range = 85) {
     this.sun.castShadow = size > 0;
+    this.shadowSize = size || 1024;
+    const sc = this.sun.shadow.camera;
+    sc.left = -range; sc.right = range; sc.top = range; sc.bottom = -range; sc.updateProjectionMatrix();
+    this.shadowRange = range;
     if (size > 0) {
       this.sun.shadow.mapSize.set(size, size);
       if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
@@ -92,8 +96,17 @@ export class Sky {
     this.moon.intensity = 0.55 * this.night;
 
     const f = focus;
-    this.sun.position.set(f.x + dir.x * 400, Math.max(30, f.y + dir.y * 400), f.z + dir.z * 400);
-    this.sun.target.position.copy(f);
+    // Snap the shadow camera to whole shadow-map texels in light space, so shadows stay
+    // still instead of shimmering as you walk.
+    const texel = (2 * (this.shadowRange || 85)) / (this.shadowSize || 1024);
+    const L = dir.clone().normalize();
+    const right = new THREE.Vector3().crossVectors(L, Math.abs(L.y) > 0.99 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0)).normalize();
+    const up = new THREE.Vector3().crossVectors(right, L);
+    const a = f.dot(right), b = f.dot(up);
+    const snapped = f.clone().addScaledVector(right, Math.round(a / texel) * texel - a).addScaledVector(up, Math.round(b / texel) * texel - b);
+    this.sun.position.copy(snapped).addScaledVector(L, 400);
+    if (this.sun.position.y < 30) this.sun.position.y = 30;
+    this.sun.target.position.copy(snapped);
     // snap the shadow frustum to texels so shadows do not shimmer while walking
     this.moon.position.set(f.x - 200, 300, f.z + 120);
     this.moon.target.position.copy(f);

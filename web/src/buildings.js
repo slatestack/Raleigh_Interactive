@@ -92,6 +92,14 @@ export function addDetailedBuilding(builder, b, base, tint, idx) {
     }
   }
 
+  // Projecting cornice and a stone base: real depth so walls do not read as flat slabs.
+  if (!short && !gable && b.family !== 'deck') {
+    for (let i = 0; i < n; i++) ledge(builder, pts[i], pts[(i + 1) % n], 0.32, h - 0.42, h + 0.06, CORNICE_COL, true);
+  }
+  if (h > 3 && b.family !== 'house') {
+    for (let i = 0; i < n; i++) ledge(builder, pts[i], pts[(i + 1) % n], 0.09, base, base + 0.75, BASE_COL, false);
+  }
+
   // entrance with a canopy and a step
   if (b.door) {
     const d = b.door;
@@ -126,6 +134,31 @@ export function addDetailedBuilding(builder, b, base, tint, idx) {
         placed++;
       }
     }
+  }
+}
+
+const CORNICE_COL = new THREE.Color(0xf0ebe1), BASE_COL = new THREE.Color(0xc9c2b4);
+
+/** A band standing `off` metres proud of the wall from y0 to y1 (front, top, optional underside). */
+function ledge(builder, a, c, off, y0, y1, color, soffit) {
+  const dx = c.x - a.x, dy = c.y - a.y, len = Math.hypot(dx, dy);
+  if (len < 0.3) return;
+  const ux = dx / len, uy = dy / len, nx = uy, ny = -ux; // outward for a CCW ring
+  const ext = off; // run past the corners so neighbouring bands meet
+  const p0x = a.x - ux * ext + nx * off, p0y = a.y - uy * ext + ny * off;
+  const p1x = c.x + ux * ext + nx * off, p1y = c.y + uy * ext + ny * off;
+  const w0x = a.x - ux * ext, w0y = a.y - uy * ext, w1x = c.x + ux * ext, w1y = c.y + uy * ext;
+  const t = tileOrigin(TILE.trim);
+  const u = Math.max(1, len / 4);
+  const N = [nx, 0, -ny];
+  builder.tri([p0x, y0, -p0y], [p1x, y0, -p1y], [p1x, y1, -p1y], N, color, [0, 0], [u, 0], [u, 0.2], t);
+  builder.tri([p0x, y0, -p0y], [p1x, y1, -p1y], [p0x, y1, -p0y], N, color, [0, 0], [u, 0.2], [0, 0.2], t);
+  builder.tri([w0x, y1, -w0y], [w1x, y1, -w1y], [p1x, y1, -p1y], UP, color, [0, 0], [u, 0], [u, 0.05], t);
+  builder.tri([w0x, y1, -w0y], [p1x, y1, -p1y], [p0x, y1, -p0y], UP, color, [0, 0], [u, 0.05], [0, 0.05], t);
+  if (soffit) {
+    const shade = color.clone().multiplyScalar(0.8);
+    builder.tri([w0x, y0, -w0y], [p1x, y0, -p1y], [w1x, y0, -w1y], [0, -1, 0], shade, [0, 0], [u, 0.05], [u, 0], t);
+    builder.tri([w0x, y0, -w0y], [p0x, y0, -p0y], [p1x, y0, -p1y], [0, -1, 0], shade, [0, 0], [0, 0.05], [u, 0.05], t);
   }
 }
 

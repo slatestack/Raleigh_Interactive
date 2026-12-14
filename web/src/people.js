@@ -3,6 +3,7 @@
 // the Brickyard, the gym, jogging, and home at night. Everyone shares 8 instanced meshes.
 import * as THREE from 'three';
 import { pointAlong, polyLength } from './network.js';
+import { personGeometries } from './figure.js';
 
 const SHIRTS = [0xcc0000, 0xffffff, 0x1f1f1f, 0x2f5d8a, 0x6c8f3d, 0xe0a21b, 0x7a3e8e, 0xcc0000, 0x9aa5b1, 0xd94f4f, 0x3a3f8f, 0xcc0000];
 const PANTS = [0x283044, 0x3b3b3b, 0x5a4632, 0x2d4f6b, 0xb8a58a, 0x1f2633];
@@ -15,26 +16,14 @@ const NAMES = ['Aaliyah', 'Ben', 'Chloe', 'Darius', 'Emma', 'Felix', 'Grace', 'H
 function rnd(i) { const s = Math.sin(i * 91.7 + 13.1) * 43758.5453; return s - Math.floor(s); }
 const pick = (arr, r) => arr[Math.floor(r * arr.length) % arr.length];
 
-// Body parts: geometry pivots sit where the part rotates (hips, shoulders).
-function partGeometries() {
-  const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
-  return {
-    torso: box(0.46, 0.6, 0.26, 0, 1.15, 0),
-    head: new THREE.IcosahedronGeometry(0.17, 1).translate(0, 1.63, 0),
-    hair: box(0.33, 0.1, 0.33, 0, 1.76, -0.01),
-    bag: box(0.34, 0.42, 0.16, 0, 1.15, 0.22),
-    leg: box(0.17, 0.85, 0.17, 0, -0.425, 0),
-    arm: box(0.13, 0.62, 0.13, 0, -0.31, 0),
-  };
-}
 
 export class Campus {
   constructor(world, scene, walk, count) {
     this.world = world;
     this.walk = walk;
     this.findPlaces(world.data);
-    const geo = partGeometries();
-    const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true });
+    const geo = personGeometries();
+    const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
     const mk = (g) => { const m = new THREE.InstancedMesh(g, mat, count); m.castShadow = true; m.frustumCulled = false; scene.add(m); return m; };
     this.mesh = { torso: mk(geo.torso), head: mk(geo.head), hair: mk(geo.hair), bag: mk(geo.bag),
       legL: mk(geo.leg), legR: mk(geo.leg), armL: mk(geo.arm), armR: mk(geo.arm) };
@@ -228,12 +217,12 @@ export class Campus {
       M.hair.setMatrixAt(p.i, this.base);
       M.bag.setMatrixAt(p.i, p.bag ? this.base : this.zero);
       const walking = p.state === 'walk';
-      const sw = walking ? Math.sin(p.phase) * (p.run ? 0.95 : 0.6) : 0;
+      const sw = walking ? Math.sin(p.phase) * (p.run ? 0.85 : 0.55) : 0;
       const idle = walking ? 0 : Math.sin(t * 1.3 + p.i) * 0.08;
-      this.limb(M.legL, p.i, -0.12, 0.85, sw);
-      this.limb(M.legR, p.i, 0.12, 0.85, -sw);
-      this.limb(M.armL, p.i, -0.31, 1.42, -sw * 0.8 + idle);
-      this.limb(M.armR, p.i, 0.31, 1.42, sw * 0.8 - idle);
+      this.limb(M.legL, p.i, -0.11, 0.85, sw);
+      this.limb(M.legR, p.i, 0.11, 0.85, -sw);
+      this.limb(M.armL, p.i, -0.29, 1.42, -sw * 0.75 + idle);
+      this.limb(M.armR, p.i, 0.29, 1.42, sw * 0.75 - idle);
     }
     for (const m of Object.values(M)) m.instanceMatrix.needsUpdate = true;
   }

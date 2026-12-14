@@ -2,6 +2,9 @@
 // jumping, sprinting and a free-fly mode, plus the follow camera.
 import * as THREE from 'three';
 import { distToSeg, pointInRing } from './world.js';
+import { animatePerson, makePerson } from './figure.js';
+
+export { animatePerson, makePerson };
 
 export const TUNING = {
   walk: 2.2, jog: 4.8, sprint: 8.5, fly: 28, flyFast: 90,
@@ -9,45 +12,6 @@ export const TUNING = {
   camDist: 7, camMin: 2.2, camMax: 40, camHeight: 1.55, mouseSens: 0.0024,
 };
 
-/** A small low-poly person. Returns {group, parts} for animation. */
-export function makePerson({ shirt = 0xcc0000, pants = 0x2a3550, skin = 0xd9a07a, hair = 0x2b1d14, bag = null } = {}) {
-  const g = new THREE.Group();
-  const mat = (c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
-  const part = (geo, m, x, y, z, parent = g) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; parent.add(o); return o; };
-  const torso = part(new THREE.BoxGeometry(0.46, 0.6, 0.26), mat(shirt), 0, 1.15, 0);
-  const head = part(new THREE.IcosahedronGeometry(0.17, 1), mat(skin), 0, 1.63, 0);
-  part(new THREE.BoxGeometry(0.33, 0.1, 0.33), mat(hair), 0, 1.76, -0.01);
-  const hood = part(new THREE.BoxGeometry(0.4, 0.14, 0.2), mat(shirt), 0, 1.43, 0.12);
-  hood.scale.set(1, 1, 1);
-  if (bag) part(new THREE.BoxGeometry(0.34, 0.42, 0.16), mat(bag), 0, 1.15, 0.22);
-  const limb = (w, h, m, x, y) => {
-    const pivot = new THREE.Group();
-    pivot.position.set(x, y, 0);
-    const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), m);
-    o.position.y = -h / 2;
-    o.castShadow = true;
-    pivot.add(o);
-    g.add(pivot);
-    return pivot;
-  };
-  const legL = limb(0.17, 0.85, mat(pants), -0.12, 0.85);
-  const legR = limb(0.17, 0.85, mat(pants), 0.12, 0.85);
-  const armL = limb(0.13, 0.62, mat(shirt), -0.31, 1.42);
-  const armR = limb(0.13, 0.62, mat(shirt), 0.31, 1.42);
-  return { group: g, parts: { torso, head, legL, legR, armL, armR } };
-}
-
-export function animatePerson(parts, phase, amount, airborne = false) {
-  const s = Math.sin(phase) * 0.75 * amount;
-  if (airborne) {
-    parts.legL.rotation.x = 0.5; parts.legR.rotation.x = -0.3;
-    parts.armL.rotation.x = -0.9; parts.armR.rotation.x = -0.9;
-    return;
-  }
-  parts.legL.rotation.x = s; parts.legR.rotation.x = -s;
-  parts.armL.rotation.x = -s * 0.8; parts.armR.rotation.x = s * 0.8;
-  parts.torso.position.y = 1.15 + Math.abs(Math.cos(phase)) * 0.05 * amount;
-}
 
 export class Player {
   constructor(world, scene, camera) {
@@ -142,7 +106,9 @@ export class Player {
       const hs = Math.hypot(this.vel.x, this.vel.z);
       if (len > 0) this.facing = turnToward(this.facing, Math.atan2(-dx, -dz), TUNING.turnRate * dt);
       this.phase += dt * (3 + hs * 1.6);
-      animatePerson(this.parts, this.phase, Math.min(1, hs / TUNING.jog), !this.onGround);
+      // ease the stride in and out instead of snapping when you start or stop
+      this.anim = (this.anim || 0) + (Math.min(1, hs / TUNING.jog) - (this.anim || 0)) * (1 - Math.exp(-10 * dt));
+      animatePerson(this.parts, this.phase, this.anim, !this.onGround);
       this.speed = hs;
     }
     this.model.position.copy(this.pos);
@@ -200,15 +166,21 @@ export class Player {
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const dir = new THREE.Vector3(Math.sin(this.yaw) * cp, -sp, Math.cos(this.yaw) * cp); // from target toward camera
     let dist = this.camDist;
-    // Pull the camera in front of any building between it and the player.
+    // Pull the camera in front of any building between it and the player: in quickly,
+    // back out gently, and never past the wall.
     const hit = this.occlusion(target, dir, dist);
     if (hit < dist) dist = Math.max(0.8, hit - 0.4);
-    const desired = target.clone().addScaledVector(dir, dist);
+    if (!this.camReady) { this.camCur = dist; this.camTarget = target.clone(); this.camReady = true; }
+    const rate = dist < this.camCur ? 22 : 3.5;
+    this.camCur += (dist - this.camCur) * (1 - Math.exp(-rate * dt));
+    if (hit < this.camCur + 0.2) this.camCur = Math.max(0.8, Math.min(this.camCur, hit - 0.2));
+    // the look-at point follows smoothly (no jitter from footsteps); rotation stays direct
+    this.camTarget.lerp(target, 1 - Math.exp(-18 * dt));
+    const desired = this.camTarget.clone().addScaledVector(dir, this.camCur);
     desired.y = Math.max(desired.y, 0.4);
-    if (!this.camReady) { this.camPos.copy(desired); this.camReady = true; }
-    this.camPos.lerp(desired, 1 - Math.exp(-14 * dt));
+    this.camPos.copy(desired);
     this.camera.position.copy(this.camPos);
-    this.camera.lookAt(target);
+    this.camera.lookAt(this.camTarget);
   }
 
   /** Distance along dir (from target) to the first building wall, in 2D, accounting for height. */

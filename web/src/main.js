@@ -11,9 +11,9 @@ import { formatClock, raleighNow, raleighToUTC, sunPosition } from './solar.js';
 
 const ORIGIN = { lat: 35.78629, lon: -78.66378 };
 const QUALITY = {
-  low: { shadows: 0, ratio: 0.75, treeShadows: false, far: 1300, people: 70, cars: 25 },
-  medium: { shadows: 1024, ratio: 1.0, treeShadows: false, far: 1900, people: 130, cars: 45 },
-  high: { shadows: 2048, ratio: 1.5, treeShadows: true, far: 2600, people: 200, cars: 70 },
+  low: { shadows: 0, range: 70, ratio: 0.75, treeShadows: false, far: 1300, people: 70, cars: 25, trees: 3000 },
+  medium: { shadows: 2048, range: 85, ratio: 1.0, treeShadows: false, far: 1900, people: 130, cars: 45, trees: 6000 },
+  high: { shadows: 2048, range: 110, ratio: 1.5, treeShadows: true, far: 2600, people: 200, cars: 70, trees: 9000 },
 };
 const store = {
   get(k, d) { try { const v = localStorage.getItem(`wolfpack:${k}`); return v === null ? d : JSON.parse(v); } catch { return d; } },
@@ -64,13 +64,16 @@ async function start() {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.NeutralToneMapping; // faithful colours, soft highlights
+  renderer.toneMappingExposure = 1.05;
   $('game').appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.3, Q.far + 1500);
+  // near/far kept tight (fog hides the rest) so distant ground layers do not flicker
+  const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.5, Q.far + 300);
   const sky = new Sky(scene, renderer);
-  sky.setShadows(Q.shadows);
-  const world = new World(data, scene, { treeShadows: Q.treeShadows });
+  sky.setShadows(Q.shadows, Q.range);
+  const world = new World(data, scene, { treeShadows: Q.treeShadows, treeLimit: Q.trees });
   const player = new Player(world, scene, camera);
   // Footpaths (and streets, less preferred) for students; streets for traffic; main streets for buses.
   const walkNet = new Network(data.roads.filter((r) => r.k === 'path' || r.k === 'steps' || r.k === 'road'),
@@ -190,7 +193,8 @@ async function start() {
     inside.scene.add(player.model);
     player.fly = false;
     player.teleport(inside.spawn.x, inside.spawn.y, 0);
-    player.pitch = -0.7; player.camDist = Math.max(player.camDist, 8);
+    player.pitch = -0.55; player.camDist = Math.max(player.camDist, 8);
+    camera.fov = 52; camera.updateProjectionMatrix(); // less lean on the walls when looking down
     hud.setInterior(inside);
     hud.toast(`${b.n || 'Building'}: E on the red mat to leave`);
   }
@@ -206,6 +210,7 @@ async function start() {
     const heading = (Math.atan2(d.nx, d.ny) * 180) / Math.PI; // facing away from the building
     player.teleport(d.x + d.nx * 0.8, d.y + d.ny * 0.8, (heading + 360) % 360);
     player.pitch = -0.18;
+    camera.fov = 60; camera.updateProjectionMatrix();
     if (announce) hud.toast('Back outside');
   }
   function interact() {
@@ -316,7 +321,8 @@ async function start() {
   qSel.addEventListener('change', () => {
     qualityName = qSel.value; Q = QUALITY[qualityName]; store.set('quality', qualityName);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q.ratio));
-    sky.setShadows(Q.shadows);
+    sky.setShadows(Q.shadows, Q.range);
+    camera.far = Q.far + 300; camera.updateProjectionMatrix();
     world.setTreeShadows(Q.treeShadows);
     scene.fog.far = Q.far;
     hud.toast(`Graphics: ${qualityName}`);
