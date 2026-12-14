@@ -2,6 +2,13 @@
 
 Newest first. One short entry per task: what changed, why, and anything the next session must know.
 
+## 2026-12-14 — Safer rendering defaults after a GPU crash
+
+The GPU crashed when the Google tiles first streamed in the editor. Turned off hardware ray tracing,
+Substrate and MegaLights in DefaultEngine.ini (software Lumen, VSM, Nanite and TSR stay on) and
+create_level.py now starts the tileset at 20 simultaneous loads. Re-enable per feature once the PC
+is known to cope; `tilequality <sse> <loads>` changes tile streaming at runtime.
+
 ## 2026-12-14 — Editor scripts import their helper themselves
 
 On first launch create_level.py failed with "No module named 'wolf_editor'": the Python

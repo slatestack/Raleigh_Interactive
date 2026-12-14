@@ -114,7 +114,7 @@ def main() -> None:
         "tileset_source": unreal.TilesetSource.FROM_CESIUM_ION,
         "ion_asset_id": W.GOOGLE_PHOTOREALISTIC_ION_ASSET,
         "create_physics_meshes": True,
-        "maximum_simultaneous_tile_loads": 40,
+        "maximum_simultaneous_tile_loads": 20,  # 40 on a strong PC (tilequality 16 40)
         "maximum_screen_space_error": 16.0,
         "show_credits_on_screen": True,  # Google attribution must be visible
     })
