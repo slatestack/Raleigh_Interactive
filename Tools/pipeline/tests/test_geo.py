@@ -26,13 +26,6 @@ def test_enu_inverse():
         assert math.isclose(e, e2, abs_tol=1e-4) and math.isclose(n, n2, abs_tol=1e-4) and math.isclose(u, u2, abs_tol=1e-4)
 
 
-def test_unreal_axes():
-    assert geo.enu_to_unreal_cm(1, 2, 3) == (100.0, -200.0, 300.0)
-    assert geo.heading_to_unreal_yaw(0) == -90.0      # north = -Y
-    assert geo.heading_to_unreal_yaw(90) == 0.0       # east = +X
-    assert geo.heading_to_unreal_yaw(180) == 90.0     # south = +Y
-
-
 def test_polygon_helpers():
     sq = [(0, 0), (10, 0), (10, 10), (0, 10)]
     assert geo.polygon_area(sq) == 100

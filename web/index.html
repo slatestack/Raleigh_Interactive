@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wolfpack City</title>
+<meta name="claude:search" content="Wolfpack City is a stylized 3D open-world walking game of the NC State University campus in Raleigh, built from real map data. Walk, sprint, jump or fly between red-brick buildings, read landmark plaques and fast-travel from a campus map, with a day and night cycle. A low-poly, cartoon-style third-person exploration game in the browser.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--red:#cc0000;--red-d:#990000;--ink:#f4f1ec;--panel:rgba(18,18,20,.72);--line:rgba(255,255,255,.14)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--ink);font:15px/1.45 Barlow,system-ui,sans-serif}
+#game{position:fixed;inset:0}
+#game canvas{display:block;width:100%;height:100%}
+[hidden]{display:none!important}
+button,select{font:inherit;color:inherit}
+h1,h2,.cond{font-family:"Barlow Condensed",Barlow,sans-serif}
+
+/* loading + start */
+#loading,#start{position:fixed;inset:0;display:grid;place-items:center;z-index:20}
+#loading{background:radial-gradient(120% 90% at 30% 20%,#2a0b0b,#0d0d0f 70%)}
+.load-box{width:min(420px,86vw);text-align:center}
+.load-box h1{font-size:44px;line-height:1.05;margin:0 0 18px;letter-spacing:.5px}
+.load-track{height:6px;background:#2a2a2e;border-radius:3px;overflow:hidden}
+#load-bar{height:100%;width:2%;background:var(--red);transition:width .2s}
+#load-text{margin-top:12px;color:#bdb8b0;font-size:14px}
+#start{background:linear-gradient(90deg,rgba(12,6,6,.88) 0%,rgba(12,6,6,.72) 42%,rgba(12,6,6,.05) 75%);place-items:center start;padding:0 clamp(18px,6vw,80px)}
+.start-card{max-width:520px}
+.start-card .kicker{display:inline-block;background:var(--red);color:#fff;font:700 14px/1 "Barlow Condensed",sans-serif;padding:6px 10px;border-radius:3px;letter-spacing:.6px}
+.start-card h1{font-size:clamp(46px,8vw,76px);line-height:.95;margin:14px 0 10px}
+.start-card p{font-size:17px;color:#ddd6cc;margin:0 0 18px;max-width:46ch}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0 0 22px;font-size:15px}
+.keys kbd{font:600 13px/1 Barlow,sans-serif;background:#f4f1ec;color:#1b1b1b;border-radius:4px;padding:4px 7px;border-bottom:2px solid #a9a29a;white-space:nowrap}
+#play{background:var(--red);color:#fff;border:0;border-radius:6px;padding:14px 30px;font:700 22px/1 "Barlow Condensed",sans-serif;letter-spacing:.6px;cursor:pointer;min-height:48px;box-shadow:0 6px 0 var(--red-d)}
+#play:hover{filter:brightness(1.08)}#play:active{transform:translateY(3px);box-shadow:0 3px 0 var(--red-d)}
+#play:focus-visible,button:focus-visible,select:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#stats{margin-top:16px;color:#a9a39b;font-size:13px}
+
+/* HUD */
+.hud{position:fixed;z-index:5;pointer-events:none}
+#compass{top:14px;left:50%;transform:translateX(-50%);width:min(560px,70vw);height:34px;background:var(--panel);border-radius:17px;overflow:hidden;border:1px solid var(--line)}
+#compass:after{content:"";position:absolute;left:50%;top:0;width:2px;height:10px;background:var(--red);transform:translateX(-1px)}
+#compass-strip{position:absolute;top:0;left:0;height:100%;will-change:transform}
+.tick{position:absolute;top:9px;transform:translateX(-50%);font:600 13px/1 Barlow,sans-serif;color:#bdb7ae}
+.tick.major{font:700 15px/1 "Barlow Condensed",sans-serif;color:#fff;top:8px}
+.tick.north{color:#ff4d4d}
+.pip{position:absolute;bottom:3px;width:7px;height:7px;margin-left:-3.5px;background:var(--red);border:1px solid #fff;transform:rotate(45deg)}
+#minimap-wrap{left:18px;bottom:18px;width:190px;height:190px;border-radius:50%;border:3px solid rgba(255,255,255,.85);box-shadow:0 4px 20px rgba(0,0,0,.45);overflow:hidden;background:#9cbf6e}
+#minimap{width:100%;height:100%}
+#loc{left:224px;bottom:24px;max-width:calc(100vw - 260px)}
+#loc-name{font:700 26px/1.05 "Barlow Condensed",sans-serif;text-shadow:0 2px 6px rgba(0,0,0,.7)}
+#loc-clock{font:500 15px/1.3 Barlow,sans-serif;color:#e6e0d6;text-shadow:0 1px 4px rgba(0,0,0,.8)}
+#prompt{left:50%;bottom:22%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:9px 16px;font:600 16px/1.2 Barlow,sans-serif;white-space:nowrap}
+#plaque{left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,90vw);background:#f5f0e6;color:#1b1b1b;border-radius:8px;padding:22px 26px 18px;border-top:8px solid var(--red);box-shadow:0 20px 60px rgba(0,0,0,.5);pointer-events:auto}
+#plaque h2{font-size:34px;line-height:1.05;margin:0}
+#plaque .area{margin:4px 0 12px;color:#7a1010;font-weight:600}
+#plaque p{margin:0 0 10px;font-size:17px}
+#plaque .hint{color:#6b655c;font-size:13px;margin:10px 0 0}
+#toasts{right:18px;top:62px;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.toast{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--red);border-radius:5px;padding:8px 14px;font-weight:600;transition:opacity .35s,transform .35s}
+.toast.out{opacity:0;transform:translateX(16px)}
+#corner{right:16px;bottom:14px;pointer-events:auto;display:flex;gap:8px;align-items:center}
+#corner button,#corner select{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px 12px;min-height:40px;cursor:pointer}
+#corner select{padding:8px}
+#fps{color:#a9a39b;font-size:12px;margin-right:4px}
+#attrib{left:50%;bottom:4px;transform:translateX(-50%);font-size:11px;color:rgba(255,255,255,.7);text-shadow:0 1px 2px #000;white-space:nowrap}
+#pause-hint{left:50%;top:44%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 16px;font-weight:600}
+#help{right:18px;top:62px;width:290px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px;pointer-events:auto;z-index:6}
+#help h2{margin:0 0 8px;font-size:22px}
+#help .keys{margin:0;font-size:14px}
+
+/* map */
+#map-screen{position:fixed;inset:0;z-index:15;display:grid;grid-template-columns:minmax(0,1fr) 300px;background:#9cbf6e}
+#map-canvas{width:100%;height:100%;cursor:grab;display:block}
+#map-side{background:#151517;border-left:4px solid var(--red);display:flex;flex-direction:column;min-height:0}
+#map-side h2{margin:0;padding:18px 18px 4px;font-size:30px}
+#map-side p{margin:0;padding:0 18px 12px;color:#bdb7ae;font-size:14px}
+#map-list{list-style:none;margin:0;padding:0 10px 10px;overflow:auto;flex:1}
+#map-list button{display:block;width:100%;text-align:left;background:transparent;border:0;border-radius:6px;padding:9px 10px;cursor:pointer;min-height:44px}
+#map-list button:hover{background:#2a2a2e}
+#map-list b{display:block;font:700 18px/1.1 "Barlow Condensed",sans-serif}
+#map-list small{color:#a9a39b}
+#map-close{margin:10px 18px 18px;background:var(--red);color:#fff;border:0;border-radius:6px;padding:12px;font:700 18px/1 "Barlow Condensed",sans-serif;cursor:pointer}
+@media (max-width:760px){#map-screen{grid-template-columns:1fr;grid-template-rows:1fr 40%}#minimap-wrap{width:130px;height:130px}#loc{left:160px}#loc-name{font-size:20px}}
+@media (prefers-reduced-motion:reduce){.toast{transition:none}}
+</style>
+</head>
+<body>
+<div id="game"></div>
+
+<div id="loading">
+  <div class="load-box">
+    <h1>Wolfpack City</h1>
+    <div class="load-track"><div id="load-bar"></div></div>
+    <div id="load-text">Loading…</div>
+  </div>
+</div>
+
+<div id="start" hidden>
+  <div class="start-card">
+    <span class="kicker">NC STATE · RALEIGH</span>
+    <h1>Wolfpack City</h1>
+    <p>Explore the real NC State campus, built from open map data. Find the Belltower, the Brickyard and the Free Expression Tunnel, read their plaques, and fast-travel from the map.</p>
+    <div class="keys">
+      <span><kbd>W A S D</kbd></span><span>Move · mouse to look</span>
+      <span><kbd>Shift</kbd></span><span>Sprint</span>
+      <span><kbd>Space</kbd></span><span>Jump</span>
+      <span><kbd>E</kbd></span><span>Read a landmark plaque</span>
+      <span><kbd>M</kbd></span><span>Campus map and fast travel</span>
+      <span><kbd>F</kbd></span><span>Fly mode · <kbd>H</kbd> all controls</span>
+    </div>
+    <button id="play">Start exploring</button>
+    <div id="stats"></div>
+  </div>
+</div>
+
+<div class="hud" id="compass"><div id="compass-strip"></div></div>
+<div class="hud" id="minimap-wrap"><canvas id="minimap" width="380" height="380"></canvas></div>
+<div class="hud" id="loc"><div id="loc-name">NC State University</div><div id="loc-clock"></div></div>
+<div class="hud" id="prompt" hidden></div>
+<div class="hud" id="plaque" hidden></div>
+<div class="hud" id="toasts"></div>
+<div class="hud" id="pause-hint" hidden>Click to keep playing</div>
+<div class="hud" id="help" hidden>
+  <h2>Controls</h2>
+  <div class="keys">
+    <span><kbd>W A S D</kbd></span><span>Move</span>
+    <span><kbd>Mouse</kbd></span><span>Look (click the game first)</span>
+    <span><kbd>Wheel</kbd></span><span>Camera distance</span>
+    <span><kbd>Shift</kbd></span><span>Sprint (fly: fast)</span>
+    <span><kbd>X</kbd></span><span>Walk / jog</span>
+    <span><kbd>Space</kbd></span><span>Jump (fly: up)</span>
+    <span><kbd>C</kbd></span><span>Fly: down</span>
+    <span><kbd>F</kbd></span><span>Fly mode on/off</span>
+    <span><kbd>E</kbd></span><span>Read landmark plaque</span>
+    <span><kbd>M</kbd></span><span>Map and fast travel</span>
+    <span><kbd>T</kbd></span><span>Skip one hour</span>
+    <span><kbd>B</kbd></span><span>Landmark beams</span>
+    <span><kbd>+ −</kbd></span><span>Minimap zoom</span>
+    <span><kbd>H</kbd></span><span>Hide this</span>
+  </div>
+</div>
+<div class="hud" id="corner">
+  <span id="fps"></span>
+  <select id="quality" aria-label="Graphics quality">
+    <option value="low">Graphics: low</option>
+    <option value="medium">Graphics: medium</option>
+    <option value="high">Graphics: high</option>
+  </select>
+  <select id="timescale" aria-label="Clock speed">
+    <option value="1">Clock: real time</option>
+    <option value="30">Clock: 1 day = 48 min</option>
+    <option value="120">Clock: 1 day = 12 min</option>
+    <option value="0">Clock: paused</option>
+  </select>
+  <button id="reset-pos" title="Back to the Belltower">Belltower</button>
+  <button id="map-button">Map (M)</button>
+</div>
+<div class="hud" id="attrib">Map data © OpenStreetMap contributors, Overture Maps Foundation · Not affiliated with NC State University</div>
+
+<div id="map-screen" hidden>
+  <canvas id="map-canvas"></canvas>
+  <aside id="map-side">
+    <h2>Fast travel</h2>
+    <p>Click a landmark, here or on the map. Drag to pan, wheel to zoom.</p>
+    <ul id="map-list"></ul>
+    <button id="map-close">Close map (M)</button>
+  </aside>
+</div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

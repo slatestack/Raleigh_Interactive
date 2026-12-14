@@ -2,6 +2,28 @@
 
 Newest first. One short entry per task: what changed, why, and anything the next session must know.
 
+## 2026-12-14 — Switched to a browser game; Unreal removed
+
+The Unreal 5 + Cesium + Google Photorealistic 3D Tiles build crashed the GPU repeatedly on the
+target laptop (AMD Radeon integrated graphics, 2 GB VRAM, 14 GB RAM). The user chose a stylized
+browser game instead. All Unreal code, config, content and editor scripts were deleted (they remain
+in git history before this commit).
+
+- Data: Overpass (overpass-api.de) resets connections from the cloud session and the kumi mirror
+  was down, so map data comes from Overture Maps (OpenStreetMap-derived, public S3).
+  fetch_overture.py reads only Parquet footers and the overlapping row groups over HTTPS range
+  requests: the main-campus slice downloads in about 30 s.
+- build_web.py turns it into web/public/data/campus.json (0.7 MB): 2,134 buildings (heights from
+  data, else floors x 3.6 m, else a default by type), 3,133 roads/paths, 153 areas, 13 landmarks
+  resolved by name from buildings, areas, places or paths, with spawn points about 28 m back.
+- Game: Three.js 0.180 + Vite 7. Geometry merged per 256 m chunk; one tiling window texture with an
+  emissive twin for night; instanced trees; 2D collision against building edges; camera occlusion
+  test in 2D with wall heights. Sun from the NOAA algorithm for Raleigh time (verified against the
+  earlier C++ port's reference values).
+- Verified in headless Chromium (SwiftShader): loads in about 3 s, no console errors, walking,
+  map, fast travel, plaques and night all work. Software rendering here is slow; a real GPU is not.
+- Tools/cleanup_unreal.ps1 lists and (with -Delete) removes Unreal leftovers on the laptop.
+
 ## 2026-12-14 — Second GPU crash: ray tracing still active; DX11 safe mode
 
 With the token fixed the tileset loaded, then the GPU crashed right after "Creating RTPSO", i.e.

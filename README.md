@@ -1,56 +1,43 @@
 # Wolfpack City
 
-A third-person open-world exploration game set on the real NC State campus in Raleigh, NC,
-built in Unreal Engine 5 on top of Google Photorealistic 3D Tiles (streamed live through
-Cesium for Unreal), OpenStreetMap and USGS lidar.
+A stylized, low-poly 3D walk around the real NC State campus in Raleigh, in the browser.
+The campus (2,100+ buildings with real footprints and heights, streets, footpaths, parks,
+water and landmarks) is generated from open map data, so it runs on an ordinary laptop.
 
-- **PLAN.md** — the build plan, phase status and click-by-click verification steps.
-- **CLAUDE.md** — rules for Claude Code sessions in this repo.
-- **docs/setup_checklist.md** — Phase 0: what to install before the first build.
-- **docs/decisions.md** — what was decided and why, newest first.
-- **docs/assets.md** — third-party asset and data licence register.
+## Play
+
+- **Online:** open the published link (no install).
+- **Locally:** needs [Node.js](https://nodejs.org) 20+.
+  ```powershell
+  cd web
+  npm install
+  npm run dev        # then open the address it prints, e.g. http://localhost:5173
+  ```
+  `npm run build` makes a static copy in `web/dist/` that any web host can serve.
+
+Controls: **WASD** move, **mouse** look (click the game first), **Shift** sprint, **Space** jump,
+**E** read a landmark plaque, **M** map and fast travel, **F** fly, **T** skip an hour, **H** all controls.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `Source/WolfpackCity/` | C++ game module: Core, Player, World, Environment, UI, Debug |
-| `Config/` | Engine, game and input settings (Cesium HTTP, Lumen/Nanite/VSM, origin) |
-| `Tools/pipeline/` | Python: OSM + lidar -> `data/processed` (`build_all.py`), with tests |
-| `Tools/editor/` | Unreal Python: build levels, import splines, POIs and DT_POIs |
-| `data/processed/` | Game-ready GeoJSON/JSON (committed). `pois.json` is a fallback until the pipeline runs |
+| `web/` | The game (Three.js + Vite). `src/world.js` builds the campus, `player.js` the character and camera, `hud.js` the compass/minimap/map, `sky.js` day and night, `npc.js` students walking. |
+| `web/public/data/campus.json` | The campus map the game loads (generated, committed). |
+| `Tools/pipeline/` | Python that downloads the campus from Overture Maps and writes `campus.json`. |
+| `Tools/pipeline/landmarks.json` | Landmarks, their plaque text and how they are found in the data. |
+| `Tools/cleanup_unreal.ps1` | Frees disk space left over from the earlier Unreal Engine version. |
+| `docs/decisions.md` | What was decided and why. |
 
-## Walk around campus (first run)
-
-Check, fix, build and launch in one go (PowerShell, repo root):
-
-```powershell
-powershell -ExecutionPolicy Bypass -File Tools/setup/check_setup.ps1 -Fix -Build -Run
-```
-
-It reports each prerequisite as OK / WARN / FAIL with the exact fix. By hand:
-
-1. Do `docs/setup_checklist.md` steps 1, 2, 5–10 (Unreal 5.8, Visual Studio, Cesium for Unreal,
-   build, open, Third Person pack, Cesium ion sign-in + project token).
-2. In the editor: **Window > Output Log**, input box on **Cmd**, type
-   `py "<project folder>/Tools/editor/create_level.py"` (full path, e.g.
-   `py "C:/Users/you/Raleigh_Interactive/Tools/editor/create_level.py"`) and press Enter.
-3. Press **Play**. After a few seconds of "loading ground..." you stand south of the Belltower.
-   WASD + mouse to move, Shift sprint, Space jump/vault, C crouch, M map (fast travel), `~` console.
-
-The pipeline (step 4 of the checklist, `build_all.py`) is optional for this: without it the
-landmarks use built-in approximate positions.
-
-## Quick start
+## Rebuild the map data (optional)
 
 ```powershell
-Tools/pipeline/.venv/Scripts/python Tools/pipeline/build_all.py
-& "$env:UE_ROOT/Engine/Build/BatchFiles/Build.bat" WolfpackCityEditor Win64 Development -Project="$PWD/WolfpackCity.uproject" -WaitMutex
+cd Tools/pipeline
+py -3 -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\python build_all.py        # downloads ~10 MB into data/raw, writes web/public/data/campus.json
+.venv\Scripts\python -m pytest tests
 ```
 
-Then in the editor's Python console: `py "Tools/editor/create_level.py"` and press Play.
-In game, `wolfhelp` lists the console commands (`tp belltower`, `fly`, `walk`, `perf`, ...).
-
-Map data © OpenStreetMap contributors (ODbL). Elevation: USGS 3DEP. Google tiles via Cesium ion,
-subject to Google's Map Tiles API policies (stream only, attribution on screen).
+Map data © OpenStreetMap contributors (ODbL) via the Overture Maps Foundation.
 Personal project; not affiliated with or endorsed by NC State University.

@@ -1,12 +1,9 @@
 """Geodesy helpers: WGS84 <-> ECEF <-> local ENU, plus small 2D geometry tools.
 
-ENU convention (shared with C++ UWolfGeoLibrary and the editor importers):
-    x = metres east, y = metres north, z = metres up, from the origin on the
-    WGS84 ellipsoid. Unreal (Cesium georeference) maps this to
-    X = east * 100, Y = -north * 100, Z = up * 100 (centimetres, left-handed).
-
-ENU is a rigid rotation + translation of ECEF, so these conversions are exact
-(no projection distortion) and match what Cesium does under the hood.
+ENU convention: x = metres east, y = metres north, z = metres up, from the origin
+on the WGS84 ellipsoid. The browser game maps this to three.js as
+(x, z_up, -north). ENU is a rigid rotation + translation of ECEF, so the
+conversions are exact (no projection distortion).
 """
 from __future__ import annotations
 
@@ -101,17 +98,6 @@ class LocalFrame:
     def to_enu_2d(self, lat: float, lon: float) -> tuple[float, float]:
         e, n, _ = self.to_enu(lat, lon, self.h0)
         return e, n
-
-
-def enu_to_unreal_cm(e: float, n: float, u: float) -> tuple[float, float, float]:
-    """Local ENU metres -> Unreal world centimetres (Cesium georeference axes)."""
-    return e * 100.0, -n * 100.0, u * 100.0
-
-
-def heading_to_unreal_yaw(heading_deg: float) -> float:
-    """Compass heading (0 = north, clockwise) -> Unreal yaw (0 = +X = east)."""
-    yaw = heading_deg - 90.0
-    return (yaw + 180.0) % 360.0 - 180.0
 
 
 def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
