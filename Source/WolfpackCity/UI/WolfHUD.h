@@ -44,7 +44,7 @@ public:
 	void ZoomMap(float Direction);
 
 	void SetPhotoMode(bool bEnable) { bPhotoMode = bEnable; bHUDHidden = false; }
-	void SetHUDHidden(bool bHidden) { bHUDHidden = bHidden; }
+	void SetHUDHidden(bool bHide) { bHUDHidden = bHide; }
 	bool IsHUDHidden() const { return bHUDHidden; }
 
 	UFUNCTION(BlueprintCallable, Category = "Wolf|HUD")

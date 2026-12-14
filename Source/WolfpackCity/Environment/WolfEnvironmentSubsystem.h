@@ -63,7 +63,7 @@ public:
 	float GetTimeOfDay() const { return TimeOfDay; }
 
 	UFUNCTION(BlueprintCallable, Category = "Wolf|Environment")
-	void SetDate(int32 Year, int32 Month, int32 Day);
+	void SetDate(int32 InYear, int32 InMonth, int32 InDay);
 
 	/** 1 = real time, 60 = an hour per minute. 0 freezes the clock. */
 	UFUNCTION(BlueprintCallable, Category = "Wolf|Environment")

@@ -2,6 +2,13 @@
 
 Newest first. One short entry per task: what changed, why, and anything the next session must know.
 
+## 2026-12-14 — First compile errors
+
+UE treats shadowed names as errors (C4456–C4459). Fixed `AWolfHUD::SetHUDHidden(bool bHidden)` (hid
+`AActor::bHidden`) and renamed `SetDate` parameters that matched members. A scripted sweep of every
+parameter/local against own and engine base-class members found no others; keep new code free of
+names like Owner, Instigator, Tags, Controller, Player, Canvas, bHidden.
+
 ## 2026-12-14 — .NET Framework SDK
 
 First real build (UE 5.8.4, VS 2026 MSVC 14.52) stopped in UBT: SwarmInterface needs the .NET
