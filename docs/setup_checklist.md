@@ -12,7 +12,7 @@ Done when: the project builds from the command line and opens in the editor.
    py -3.11 -m venv Tools/pipeline/.venv
    Tools/pipeline/.venv/Scripts/pip install -r Tools/pipeline/requirements.txt
    ```
-5. In the Epic Launcher > Fab, add **Cesium for Unreal** to your 5.7 engine, or unzip its GitHub release (CesiumForUnreal-57-*.zip) into Plugins\ ("Install to Engine").
+5. Cesium for Unreal for 5.7: download `CesiumForUnreal-57-*.zip` from github.com/CesiumGS/cesium-unreal/releases and unzip it so that `Plugins\CesiumForUnreal\CesiumForUnreal.uplugin` exists (or Fab > "Install to Engine" > 5.7).
 6. Right-click `WolfpackCity.uproject` > **Generate Visual Studio project files**.
 7. Build from a terminal in the repo root:
    ```powershell
