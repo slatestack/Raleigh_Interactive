@@ -2,6 +2,11 @@
 
 Newest first. One short entry per task: what changed, why, and anything the next session must know.
 
+## 2026-12-14 — First successful build
+
+WolfpackCityEditor builds on Windows 11 with Unreal 5.8.4, Cesium for Unreal 2.32.0 (project plugin)
+and VS 2026 (MSVC 14.52). Editor opens and runs create_level.py on first launch.
+
 ## 2026-12-14 — First compile errors
 
 UE treats shadowed names as errors (C4456–C4459). Fixed `AWolfHUD::SetHUDHidden(bool bHidden)` (hid
