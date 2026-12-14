@@ -1,7 +1,7 @@
 """Shared helpers for Wolfpack City editor scripts (run inside the Unreal Editor).
 
-Run any script from the editor: Window > Output Log, switch the input box from
-"Cmd" to "Python", then:   py "Tools/editor/<script>.py" [args]
+Run any script from the editor: Window > Output Log, leave the input box on
+"Cmd" and type:   py "Tools/editor/<script>.py" [args]
 (Config/DefaultEditor.ini adds Tools/editor to the Python path.)
 """
 from __future__ import annotations

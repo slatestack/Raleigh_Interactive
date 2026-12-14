@@ -294,7 +294,7 @@ As a personal project this is fine; publishing or selling it needs the checks be
 2. Open `WolfpackCity.uproject`. Project Settings > Game > **Wolfpack City** shows the origin and data paths.
 
 ### Phase 1
-1. Output Log > switch "Cmd" to **Python** > `py "Tools/editor/create_level.py"`. Expect `[Wolf] /Game/WolfpackCity/Maps/L_NCState ready.`
+1. **Window > Output Log**; in the input box at the bottom (left drop-down on **Cmd**) type `py "Tools/editor/create_level.py"` and press Enter. Expect `[Wolf] /Game/WolfpackCity/Maps/L_NCState ready.`
 2. In the Outliner, **Cesium** folder: `CesiumGeoreference_Belltower`, `Google_Photorealistic_3D_Tiles`, `CesiumSunSky`. The viewport shows campus; if it is black, check Window > Cesium shows you signed in.
 3. Press **Play**. The HUD says "loading ground..." for a few seconds, then you stand south of the Belltower facing it.
 4. Open the console (`~`): `tp brickyard`, `tp hunt`, `fly`, `walk`, `perf 5`. Paste the `perf` output into the chat.

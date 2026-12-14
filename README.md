@@ -20,6 +20,18 @@ Cesium for Unreal), OpenStreetMap and USGS lidar.
 | `Tools/editor/` | Unreal Python: build levels, import splines, POIs and DT_POIs |
 | `data/processed/` | Game-ready GeoJSON/JSON (committed). `pois.json` is a fallback until the pipeline runs |
 
+## Walk around campus (first run)
+
+1. Do `docs/setup_checklist.md` steps 1, 2, 5–10 (Unreal 5.7, Visual Studio, Cesium for Unreal,
+   build, open, Third Person pack, Cesium ion sign-in + project token).
+2. In the editor: **Window > Output Log**, input box on **Cmd**, type
+   `py "Tools/editor/create_level.py"` and press Enter.
+3. Press **Play**. After a few seconds of "loading ground..." you stand south of the Belltower.
+   WASD + mouse to move, Shift sprint, Space jump/vault, C crouch, M map (fast travel), `~` console.
+
+The pipeline (step 4 of the checklist, `build_all.py`) is optional for this: without it the
+landmarks use built-in approximate positions.
+
 ## Quick start
 
 ```powershell

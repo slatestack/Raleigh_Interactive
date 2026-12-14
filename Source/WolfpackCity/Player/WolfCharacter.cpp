@@ -8,7 +8,9 @@
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -128,6 +130,19 @@ void AWolfCharacter::BeginPlay()
 			{
 				GetMesh()->SetAnimInstanceClass(Anim);
 			}
+		}
+		else if (UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")))
+		{
+			// No mannequin either (Third Person content pack not added): show a capsule-sized
+			// stand-in so the player is visible. The basic shape is 100 cm wide and tall, centred.
+			UStaticMeshComponent* Body = NewObject<UStaticMeshComponent>(this, TEXT("PlaceholderBody"));
+			Body->SetStaticMesh(Cylinder);
+			Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Body->SetupAttachment(GetCapsuleComponent());
+			const UCapsuleComponent* Capsule = GetCapsuleComponent();
+			Body->SetRelativeScale3D(FVector(Capsule->GetUnscaledCapsuleRadius() * 2.f / 100.f, Capsule->GetUnscaledCapsuleRadius() * 2.f / 100.f, Capsule->GetUnscaledCapsuleHalfHeight() * 2.f / 100.f));
+			Body->RegisterComponent();
+			UE_LOG(LogWolf, Warning, TEXT("No character mesh found: using a placeholder cylinder. Add the Third Person content pack (docs/setup_checklist.md)."));
 		}
 	}
 

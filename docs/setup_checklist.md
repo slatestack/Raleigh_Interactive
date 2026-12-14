@@ -24,6 +24,9 @@ Done when: the project builds from the command line and opens in the editor.
    (AWolfCharacter uses it automatically until BP_WolfCharacter exists).
 10. **Window > Cesium** > **Connect to Cesium ion** and sign in (free account at cesium.com/ion).
     In your ion account, add **Google Photorealistic 3D Tiles** from the Asset Depot (asset 2275207).
+    Back in the Cesium panel click **Token** > **Create a new token** (or "Use an existing token") >
+    **Create New Project Default Token**. Cesium stores it under Content/CesiumSettings/,
+    which is git-ignored, so it never reaches the repo.
 11. Install Claude Code and start it in the repo root (CLAUDE.md and PLAN.md are already here).
 
 Accounts: Epic Games, Cesium ion (free tier; check current quotas), GitHub.

@@ -2,6 +2,15 @@
 
 Newest first. One short entry per task: what changed, why, and anything the next session must know.
 
+## 2026-12-14 — Walkable-prototype pass
+
+- Reviewed the play path (game mode, character, controller, HUD calls, create_level.py) for
+  mismatches; all cross-class calls match their declarations. Still not compiled.
+- `AWolfCharacter` shows a capsule-sized `/Engine/BasicShapes/Cylinder` stand-in when neither
+  BP_WolfCharacter nor the Third Person mannequin exists, so the player is never invisible.
+- Docs: editor scripts run from the Output Log in **Cmd** mode (`py "<file>"`); setup checklist now
+  includes creating the Cesium project default token; README has a "Walk around campus" path.
+
 ## 2026-12-14 — Phases 0–3 scaffolded (code only; not yet built on Windows)
 
 Status: written in a Linux container with no Unreal Engine, so the C++ has **not been compiled yet**.
