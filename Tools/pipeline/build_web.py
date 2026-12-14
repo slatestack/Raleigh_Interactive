@@ -111,7 +111,9 @@ def lines(g):
 
 
 def name_of(props):
-    return ((props.get("names") or {}).get("primary") or "").strip().replace("‎", "")
+    """Primary name; some features list several separated by ';' (keep the first)."""
+    name = ((props.get("names") or {}).get("primary") or "").replace("\u200e", "")
+    return name.split(";")[0].strip()
 
 
 def building_height(props, area_m2, rng):

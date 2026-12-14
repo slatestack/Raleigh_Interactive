@@ -5,6 +5,7 @@ import { Sky } from './sky.js';
 import { Campus } from './people.js';
 import { Network } from './network.js';
 import { PlayerCar, Traffic, yawOf } from './traffic.js';
+import { Interior, kindOfBuilding } from './interior.js';
 import { HUD } from './hud.js';
 import { formatClock, raleighNow, raleighToUTC, sunPosition } from './solar.js';
 
@@ -81,6 +82,7 @@ async function start() {
   const traffic = new Traffic(world, scene, driveNet, busNet, Q.cars, 4);
   const car = new PlayerCar(world, scene);
   let mode = 'foot'; // foot | drive | bus
+  let inside = null; // the Interior you are in, or null
   let bus = null;
   let lastLook = 0;
   const hud = new HUD(document.body, data, world);
@@ -146,6 +148,7 @@ async function start() {
   }
   function travel(l) {
     leaveVehicle(false);
+    if (inside) exitBuilding(false);
     player.teleport(l.sx, l.sy, l.heading);
     if (world.heightAt(l.x, l.y) > 15) player.pitch = 0.22; // look up at tall landmarks
     hud.closeMap();
@@ -178,12 +181,47 @@ async function start() {
     player.model.visible = true;
     if (announce) hud.toast('On foot');
   }
+  function enterBuilding(b) {
+    const kind = kindOfBuilding(b);
+    const occupants = b.n ? campus.people.filter((p) => p.state === 'inside' && p.place && p.place.name === b.n)
+      .map((p) => ({ line: campus.line(p, game.hours), shirt: null })) : [];
+    inside = new Interior(b, kind, occupants, Math.floor(game.hours * 7));
+    player.world = inside;
+    inside.scene.add(player.model);
+    player.fly = false;
+    player.teleport(inside.spawn.x, inside.spawn.y, 0);
+    player.pitch = -0.7; player.camDist = Math.max(player.camDist, 8);
+    hud.setInterior(inside);
+    hud.toast(`${b.n || 'Building'}: E on the red mat to leave`);
+  }
+  function exitBuilding(announce = true) {
+    if (!inside) return;
+    const b = inside.building;
+    inside.dispose();
+    inside = null;
+    player.world = world;
+    scene.add(player.model);
+    hud.setInterior(null);
+    const d = b.door;
+    const heading = (Math.atan2(d.nx, d.ny) * 180) / Math.PI; // facing away from the building
+    player.teleport(d.x + d.nx * 0.8, d.y + d.ny * 0.8, (heading + 360) % 360);
+    player.pitch = -0.18;
+    if (announce) hud.toast('Back outside');
+  }
   function interact() {
     if (hud.plaqueOpen) { hud.hidePlaque(); return; }
+    if (inside) {
+      if (Math.hypot(inside.exit.x - player.mapX, inside.exit.y - player.mapY) < 2.4) { exitBuilding(); return; }
+      const who = inside.nearestPerson(player.mapX, player.mapY);
+      if (who && who.line) hud.toast(who.line, 4500);
+      return;
+    }
     if (mode !== 'foot') { leaveVehicle(); return; }
     if (car.placed && Math.hypot(car.x - player.mapX, car.y - player.mapY) < 4.5) { enterCar(); return; }
     const b = traffic.nearestBus(player.mapX, player.mapY, 8);
     if (b) { if (b.v < 1.5) boardBus(b); else hud.toast('Wait for the bus to stop'); return; }
+    const door = world.doorNear(player.mapX, player.mapY);
+    if (door) { enterBuilding(door); return; }
     const l = nearestLandmark();
     if (l) { hud.showPlaque(l); return; }
     const s = campus.nearest(player.mapX, player.mapY, 3.5);
@@ -191,12 +229,19 @@ async function start() {
   }
   function promptText() {
     if (hud.plaqueOpen) return '';
+    if (inside) {
+      if (Math.hypot(inside.exit.x - player.mapX, inside.exit.y - player.mapY) < 2.4) return 'E  ·  Go outside';
+      const who = inside.nearestPerson(player.mapX, player.mapY);
+      return who && who.line ? `E  ·  Talk to ${who.line.split(':')[0]}` : '';
+    }
     if (mode === 'drive') return '';
     if (mode === 'bus') return 'E  ·  Get off the bus';
     if (car.placed && Math.hypot(car.x - player.mapX, car.y - player.mapY) < 4.5) return 'E  ·  Drive your car';
     const b = traffic.nearestBus(player.mapX, player.mapY, 8);
     if (b) return b.v < 1.5 ? `E  ·  Board Campus ${b.n}` : `Campus ${b.n} is pulling in…`;
     const l = nearestLandmark();
+    const door = world.doorNear(player.mapX, player.mapY);
+    if (door) return `E  ·  Go into ${door.n || 'the building'}${l ? `   ·   R  ·  Read about ${l.name}` : ''}`;
     if (l) return `E  ·  Read about ${l.name}`;
     const s = campus.nearest(player.mapX, player.mapY, 3.5);
     if (s) return `E  ·  Talk to ${s.name}`;
@@ -204,6 +249,7 @@ async function start() {
   }
 
   function toggleMap() {
+    if (inside && !hud.mapOpen) { hud.toast('Step outside to use the campus map'); return; }
     if (hud.mapOpen) { hud.closeMap(); if (!dragLook) lockPointer(); return; }
     hud.openMap(player);
     if (document.pointerLockElement) document.exitPointerLock();
@@ -214,13 +260,14 @@ async function start() {
     if (!playing || e.repeat) return;
     switch (e.code) {
       case 'KeyE': interact(); break;
+      case 'KeyR': { if (inside) break; const l = nearestLandmark(); if (l) hud.showPlaque(l); break; }
       case 'KeyV':
-        if (mode !== 'foot') break;
+        if (mode !== 'foot' || inside) break;
         hud.toast(car.summon(player.mapX, player.mapY, player.heading) ? 'Your car is here. E to drive.' : 'No room for the car here');
         break;
       case 'Escape': if (hud.plaqueOpen) hud.hidePlaque(); if (hud.mapOpen) hud.closeMap(); break;
       case 'KeyM': toggleMap(); break;
-      case 'KeyF': if (mode !== 'foot') break; hud.toast(player.toggleFly() ? 'Fly mode: Space up, C down, Shift fast. F to land.' : 'Walking'); break;
+      case 'KeyF': if (mode !== 'foot' || inside) break; hud.toast(player.toggleFly() ? 'Fly mode: Space up, C down, Shift fast. F to land.' : 'Walking'); break;
       case 'AltLeft': case 'KeyX': player.walkToggle = !player.walkToggle; hud.toast(player.walkToggle ? 'Walk' : 'Jog'); e.preventDefault(); break;
       case 'KeyT': game.hours = (game.hours + 1) % 24; hud.toast(`Time: ${formatClock(game.hours)}`); break;
       case 'KeyH': $('help').hidden = !$('help').hidden; break;
@@ -320,7 +367,7 @@ async function start() {
     const dtGame = (dt * game.timeScale) / 3600;
     campus.update(dt, dtGame, game.hours, player.mapX, player.mapY, t);
     const obstacles = campus.walkers();
-    if (mode === 'foot') obstacles.push({ x: player.mapX, y: player.mapY, r: 0.5 });
+    if (mode === 'foot' && !inside) obstacles.push({ x: player.mapX, y: player.mapY, r: 0.5 });
     if (car.placed) obstacles.push({ x: car.x, y: car.y, r: 2.4 });
     traffic.update(dt, obstacles, sky.night);
     car.model.userData.lights.visible = sky.night > 0.3;
@@ -328,13 +375,14 @@ async function start() {
     if (car.placed) hud.dynamic.push({ x: car.x, y: car.y, color: '#ffffff', size: 4 });
     hud.update(player, game);
     hud.setPrompt(playing ? promptText() : '');
-    renderer.render(scene, camera);
+    renderer.render(inside ? inside.scene : scene, camera);
     fpsAcc += rawDt; fpsN++;
     if (fpsAcc > 1) { $('fps').textContent = `${Math.round(fpsN / fpsAcc)} fps`; fpsAcc = 0; fpsN = 0; }
     saveTimer -= dt;
     if (saveTimer <= 0) {
       saveTimer = 5;
-      store.set('position', { x: player.mapX, y: player.mapY, heading: player.heading });
+      if (inside) store.set('position', { x: inside.building.door.x, y: inside.building.door.y, heading: player.heading });
+      else store.set('position', { x: player.mapX, y: player.mapY, heading: player.heading });
       store.set('hours', game.hours);
     }
     requestAnimationFrame(frame);
@@ -361,7 +409,7 @@ async function start() {
   startScreen.hidden = false;
   $('stats').textContent = `${data.buildings.length.toLocaleString()} buildings · ${data.roads.length.toLocaleString()} streets and paths · ${world.treeCount.toLocaleString()} trees`;
   window.__wolf = { player, world, game, hud, renderer, scene, camera, THREE, travel, play, TUNING, campus, traffic, car, walkNet, driveNet, busNet,
-    get mode() { return mode; }, interact }; // handy for debugging in the console
+    get mode() { return mode; }, get inside() { return inside; }, interact, enterBuilding, exitBuilding }; // handy for debugging in the console
   frame();
 }
 

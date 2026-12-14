@@ -108,7 +108,7 @@ export class HUD {
     const now = performance.now();
     if (now - this.lastLoc > 400) {
       this.lastLoc = now;
-      this.location.textContent = this.world.describe(player.mapX, player.mapY);
+      this.location.textContent = (this.interior || this.world).describe(player.mapX, player.mapY);
     }
     this.clock.textContent = game.clockText;
   }
@@ -120,7 +120,7 @@ export class HUD {
     g.save();
     g.clearRect(0, 0, size, size);
     g.beginPath(); g.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2); g.clip();
-    g.fillStyle = COLORS.bg; g.fillRect(0, 0, size, size);
+    g.fillStyle = this.interior ? '#2a2d33' : COLORS.bg; g.fillRect(0, 0, size, size);
     g.translate(size / 2, size / 2);
     g.rotate((-player.heading * Math.PI) / 180);
     const z = this.miniZoom;
@@ -131,7 +131,7 @@ export class HUD {
     g.save();
     g.translate(size / 2, size / 2);
     const rot = (-player.heading * Math.PI) / 180;
-    for (const l of this.data.landmarks) {
+    for (const l of this.interior ? [] : this.data.landmarks) {
       const dx = (l.x - player.mapX) * z, dy = -(l.y - player.mapY) * z;
       const rx = dx * Math.cos(rot) - dy * Math.sin(rot), ry = dx * Math.sin(rot) + dy * Math.cos(rot);
       if (Math.hypot(rx, ry) > size / 2 - 6) continue;
@@ -139,7 +139,7 @@ export class HUD {
       g.strokeStyle = '#1b1b1b'; g.lineWidth = 1.5;
       g.beginPath(); g.arc(rx, ry, 4.5, 0, Math.PI * 2); g.fill(); g.stroke();
     }
-    for (const m of this.dynamic) {
+    for (const m of this.interior ? [] : this.dynamic) {
       const dx = (m.x - player.mapX) * z, dy = -(m.y - player.mapY) * z;
       const rx = dx * Math.cos(rot) - dy * Math.sin(rot), ry = dx * Math.sin(rot) + dy * Math.cos(rot);
       if (Math.hypot(rx, ry) > size / 2 - 6) continue;
@@ -156,6 +156,14 @@ export class HUD {
     const h = (player.heading * Math.PI) / 180, R = size / 2 - 12;
     g.fillStyle = '#cc0000'; g.font = 'bold 13px Barlow, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText('N', size / 2 - Math.sin(h) * R, size / 2 - Math.cos(h) * R);
+  }
+
+  /** Inside a building: the minimap shows its floor plan and the label its rooms. */
+  setInterior(interior) {
+    this.interior = interior;
+    if (interior) { this.worldBase = this.worldBase || this.base; this.base = interior.plan; this.miniZoomOut = this.miniZoom; this.miniZoom = 5; }
+    else if (this.worldBase) { this.base = this.worldBase; this.miniZoom = this.miniZoomOut || 1.4; }
+    this.lastLoc = 0;
   }
 
   /** Speedometer in mph; null hides it. */

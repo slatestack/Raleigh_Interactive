@@ -2,6 +2,23 @@
 
 Newest first. One short entry per task: what changed, why, and anything the next session must know.
 
+## 2026-12-14 — Realistic facades and enterable buildings
+
+- textures.js draws a 4x4 atlas (1024 px) of facade, roof and door tiles plus a glow twin for
+  night windows. A patched Lambert material samples the tile named by a per-vertex `tile`
+  attribute with fract() + textureGrad (no mip seams), so every building in a 256 m chunk is
+  still one draw call. Anisotropy 4: the textured walls cost more per pixel.
+- buildings.js: ground floor (4.2 m) + repeating 3.6 m floors + light cornice; windows are
+  centred on each wall (whole tiles per edge). Families: brick, precast panel, glass, house
+  siding (gable roof on simple small footprints), shopfront + stucco, parking deck. Entrance with
+  canopy and step on the wall facing the nearest path (1,737 buildings); AC units on big roofs.
+- interior.js builds one interior on entry (E at a door), sized from the footprint and
+  furnished by kind (classrooms, library stacks, dining hall, residence lounge and bedrooms,
+  apartment, gym court, shop, offices, parking). No ceiling; camera looks in from above.
+  Walls feed the same 2D collision/occlusion the outdoor game uses. Students whose schedule
+  puts them in that building sit at desks/tables; staff stand at the front. Exit on the red mat.
+- Overture names with several values ("A;B") keep the first.
+
 ## 2026-12-14 — Vehicles, buses and campus life
 
 - network.js builds walk / drive / bus graphs from the road and path polylines. Map lines often

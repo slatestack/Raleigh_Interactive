@@ -2,6 +2,8 @@
 // the Belltower and landmark markers, plus the 2D collision/lookup grids the game uses.
 // World axes: x = east (m), y = up, z = -north.
 import * as THREE from 'three';
+import { makeAtlas, useAtlas } from './textures.js';
+import { addDetailedBuilding, chooseDoor, familyOf } from './buildings.js';
 
 const CHUNK = 256;            // metres per draw chunk (lets the GPU skip what is off screen)
 const GRID = 16;              // metres per collision/lookup cell
@@ -14,14 +16,6 @@ const AREA_COLOR = {
   parking: 0x8d8f94, plaza: 0xc98b6c, water: 0x3f8fc4, pool: 0x5cc4e0,
 };
 const ROAD_COLOR = { road: 0x4a4d55, path: 0xe2d7c1, steps: 0xd0c4ad, rail: 0x6b5a4a, stream: 0x4b97c9 };
-const STYLE = {
-  brick: [0xa8432f, 0x9c3a28, 0xb24f36, 0x94402f, 0xb85a3e, 0xa04a3a],
-  house: [0xe8dcc4, 0xd9c9a8, 0xcfd6dd, 0xe6d3b3, 0xc9bda3],
-  shop: [0xe0c9a0, 0xc5d1d8, 0xd8b38c, 0xbfc9b4, 0xe6dfd2, 0xcf9f7f],
-  concrete: [0xa6a6a2, 0x9c9d9a, 0xb2b0aa],
-  roof: [0x8a8a8a],
-};
-const ROOF_TINT = { brick: 0x8e8983, house: 0x6f6a66, shop: 0x938e87, concrete: 0xa3a39f, roof: 0x8a8a8a };
 
 // ---------------------------------------------------------------------------------
 // Small helpers
@@ -51,9 +45,10 @@ function hash(n) { // deterministic 0..1
 function chunkKey(x, n) { return `${Math.floor(x / CHUNK)},${Math.floor(n / CHUNK)}`; }
 
 /** Accumulates non-indexed triangles with normal, colour and uv; one per draw chunk. */
+const ZERO2 = [0, 0];
 class Builder {
-  constructor() { this.p = []; this.n = []; this.c = []; this.u = []; }
-  tri(a, b, c, normal, color, ua = [0, 0], ub = [0, 0], uc = [0, 0]) {
+  constructor() { this.p = []; this.n = []; this.c = []; this.u = []; this.t = []; }
+  tri(a, b, c, normal, color, ua = [0, 0], ub = [0, 0], uc = [0, 0], tile = ZERO2) {
     // a, b, c are [x, y, z]; make the winding agree with the intended normal.
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
     const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
@@ -63,6 +58,7 @@ class Builder {
     this.n.push(...normal, ...normal, ...normal);
     this.c.push(color.r, color.g, color.b, color.r, color.g, color.b, color.r, color.g, color.b);
     this.u.push(...ua, ...ub, ...uc);
+    this.t.push(tile[0], tile[1], tile[0], tile[1], tile[0], tile[1]);
   }
   get empty() { return this.p.length === 0; }
   geometry() {
@@ -71,6 +67,7 @@ class Builder {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2));
+    g.setAttribute('tile', new THREE.Float32BufferAttribute(this.t, 2));
     g.computeBoundingSphere();
     return g;
   }
@@ -113,38 +110,6 @@ export class Grid {
     }
     return out;
   }
-}
-
-// ---------------------------------------------------------------------------------
-// Textures: one tiling wall texture (windows) used by every building, with an
-// emissive twin so windows glow at night.
-// ---------------------------------------------------------------------------------
-function makeWallTextures() {
-  const S = 64;
-  const mk = () => { const c = document.createElement('canvas'); c.width = c.height = S; return c; };
-  const base = mk(), glow = mk();
-  const b = base.getContext('2d'), g = glow.getContext('2d');
-  b.fillStyle = '#ffffff'; b.fillRect(0, 0, S, S);
-  // subtle brick courses
-  b.fillStyle = 'rgba(0,0,0,0.06)';
-  for (let y = 0; y < S; y += 8) b.fillRect(0, y, S, 1);
-  g.fillStyle = '#000'; g.fillRect(0, 0, S, S);
-  // one window per tile, with a pale frame
-  b.fillStyle = '#e9e4da'; b.fillRect(14, 12, 36, 34);
-  b.fillStyle = '#2f3b48'; b.fillRect(17, 15, 30, 28);
-  b.fillStyle = 'rgba(255,255,255,0.18)'; b.fillRect(17, 15, 30, 9);
-  b.fillStyle = '#e9e4da'; b.fillRect(31, 15, 2, 28);
-  g.fillStyle = '#fff'; g.fillRect(17, 15, 30, 28);
-  g.fillStyle = '#000'; g.fillRect(31, 15, 2, 28);
-  const tex = (c, srgb) => {
-    const t = new THREE.CanvasTexture(c);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
-    t.anisotropy = 4;
-    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-  };
-  return { map: tex(base, true), emissiveMap: tex(glow, true) };
 }
 
 // ---------------------------------------------------------------------------------
@@ -204,30 +169,6 @@ function addDashes(builder, flat, y, color, dash = 3, gap = 6, w = 0.18) {
       t += dash + gap;
     }
     carry = t - len;
-  }
-}
-
-function addBuilding(builder, flat, h, color, roofColor, base = LAYER_Y.ground) {
-  let pts = ringPoints(flat);
-  if (area2(pts) < 0) pts = pts.reverse();
-  const n = pts.length;
-  let along = 0;
-  const vTop = h / 3.4;
-  for (let i = 0; i < n; i++) {
-    const a = pts[i], b = pts[(i + 1) % n];
-    const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
-    if (len < 0.05) continue;
-    const normal = [dy / len, 0, dx / len]; // outward for CCW in (x, north) -> (x, -z)
-    const u0 = along / 3.0, u1 = (along + len) / 3.0;
-    const A = [a.x, base, -a.y], B = [b.x, base, -b.y], C = [b.x, h, -b.y], D = [a.x, h, -a.y];
-    builder.tri(A, B, C, normal, color, [u0, 0], [u1, 0], [u1, vTop]);
-    builder.tri(A, C, D, normal, color, [u0, 0], [u1, vTop], [u0, vTop]);
-    along += len;
-  }
-  const faces = THREE.ShapeUtils.triangulateShape(pts, []);
-  for (const [i, j, k] of faces) {
-    const a = pts[i], b = pts[j], c = pts[k];
-    builder.tri([a.x, h, -a.y], [b.x, h, -b.y], [c.x, h, -c.y], UP, roofColor, [0.03, 0.03], [0.03, 0.03], [0.03, 0.03]);
   }
 }
 
@@ -340,11 +281,11 @@ export class World {
     this.walkPaths = [];
     this.group = new THREE.Group();
     scene.add(this.group);
-    this.textures = makeWallTextures();
-    this.buildingMaterial = new THREE.MeshLambertMaterial({
+    this.textures = makeAtlas();
+    this.buildingMaterial = useAtlas(new THREE.MeshLambertMaterial({
       vertexColors: true, map: this.textures.map, emissiveMap: this.textures.emissiveMap,
       emissive: new THREE.Color(0xffd890), emissiveIntensity: 0,
-    });
+    }));
     this.groundMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.flatMaterial = (offset) => new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: offset, polygonOffsetUnits: offset });
     this.buildGround();
@@ -419,7 +360,7 @@ export class World {
 
   buildBuildings() {
     const chunks = new Chunks();
-    const col = new THREE.Color(), roof = new THREE.Color();
+    const col = new THREE.Color();
     this.buildings = [];
     this.data.buildings.forEach((bd, idx) => {
       const p = bd.p;
@@ -438,17 +379,40 @@ export class World {
         this.edgeGrid.addBox(Math.min(e.ax, e.bx), Math.min(e.ay, e.by), Math.max(e.ax, e.bx), Math.max(e.ay, e.by), e);
       }
       if (/^memorial bell ?tower$/i.test(bd.n)) { this.belltowerFootprint = p; b.h = 38; return; }
-      const palette = STYLE[bd.s] ?? STYLE.brick;
-      col.set(palette[Math.floor(hash(idx) * palette.length)]);
-      col.offsetHSL(0, 0, (hash(idx + 9) - 0.5) * 0.05);
-      roof.set(ROOF_TINT[bd.s] ?? 0x707070).offsetHSL(0, 0, (hash(idx + 5) - 0.5) * 0.08);
-      try { addBuilding(chunks.get(cx, cy), p, bd.h, col, roof); } catch (e) { /* skip */ }
+      b.area = Math.abs(ringArea(p));
+      b.family = familyOf(b, idx);
+      if (b.area > 40 && b.h > 2.6 && b.family !== 'plain') b.door = chooseDoor(b, (x, y) => this.distToWalk(x, y));
+      // brick and siding vary a little from building to building
+      col.setRGB(1, 1, 1).offsetHSL((hash(idx) - 0.5) * 0.03, 0, (hash(idx + 9) - 0.5) * 0.14);
+      try { addDetailedBuilding(chunks.get(cx, cy), b, LAYER_Y.ground, col, idx); } catch (e) { /* skip degenerate */ }
     });
     this.addChunks(chunks, this.buildingMaterial, { cast: true, receive: true, name: 'buildings' });
     if (this.belltowerFootprint) {
       this.belltower = makeBelltower(this.belltowerFootprint);
       this.group.add(this.belltower);
     }
+  }
+
+  /** Distance to the nearest footpath or road centreline (searches 60 m). */
+  distToWalk(x, y) {
+    let best = 1e9;
+    for (const r of this.roadGrid.query(x - 60, y - 60, x + 60, y + 60)) {
+      if (r.k === 'stream' || r.k === 'rail') continue;
+      const p = r.p;
+      for (let i = 0; i < p.length - 2; i += 2) best = Math.min(best, distToSeg(x, y, p[i], p[i + 1], p[i + 2], p[i + 3]) - (r.k === 'path' ? 1 : 0));
+    }
+    return best;
+  }
+
+  /** Building whose entrance is within `r` metres of (x, y). */
+  doorNear(x, y, r = 2.6) {
+    let best = null, bd = r;
+    for (const b of this.buildingGrid.query(x - 12, y - 12, x + 12, y + 12)) {
+      if (!b.door) continue;
+      const d = Math.hypot(b.door.x - x, b.door.y - y);
+      if (d < bd) { bd = d; best = b; }
+    }
+    return best;
   }
 
   isBlocked(x, y, r = 1.0) {
@@ -588,6 +552,12 @@ export class World {
   }
 
   setBeamsVisible(on) { for (const m of this.markers) m.userData.beam.visible = on; }
+}
+
+function ringArea(p) {
+  let a = 0;
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) a += p[j] * p[i + 1] - p[i] * p[j + 1];
+  return a / 2;
 }
 
 export function distToSeg(px, py, ax, ay, bx, by) {
