@@ -2,6 +2,13 @@
 
 Newest first. One short entry per task: what changed, why, and anything the next session must know.
 
+## 2026-12-14 — Second GPU crash: ray tracing still active; DX11 safe mode
+
+With the token fixed the tileset loaded, then the GPU crashed right after "Creating RTPSO", i.e.
+ray tracing was still on in that editor session. Added [SystemSettings] r.RayTracing.Enable=0 and
+check_setup.ps1 -Safe (launches with -dx11: no ray tracing, lighter GPU load). create_level.py
+also turns off World Bounds Checks, as Cesium recommends.
+
 ## 2026-12-14 — Safer rendering defaults after a GPU crash
 
 The GPU crashed when the Google tiles first streamed in the editor. Turned off hardware ray tracing,

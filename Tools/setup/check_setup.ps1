@@ -11,6 +11,7 @@
   -Build  compiles WolfpackCityEditor (log: Saved/Logs/wolf_build.log).
   -Run    opens the editor; if L_NCState does not exist yet it runs Tools/editor/create_level.py first.
   -Game   with -Run: start the game directly (no editor UI) instead.
+  -Safe   with -Run: start with DirectX 11 (no ray tracing, lighter on the GPU) after a GPU crash.
   -UERoot path to the engine (e.g. "D:\Epic\UE_5.7") if it is not found automatically.
 
 Never prints or reads token values: it only reports whether Cesium settings exist.
@@ -20,7 +21,8 @@ param(
     [switch]$Build,
     [switch]$Run,
     [switch]$Game,
-    [string]$UERoot
+    [string]$UERoot,
+    [switch]$Safe
 )
 
 $ErrorActionPreference = 'Continue'
@@ -410,17 +412,19 @@ if ($Build) {
 if ($Run) {
     Section 'Run'
     $editor = if ($UE) { Join-Path $UE 'Engine\Binaries\Win64\UnrealEditor.exe' } else { $null }
+    $extra = @()
+    if ($Safe) { $extra += '-dx11'; Info 'safe mode: DirectX 11, no ray tracing' }
     if (-not $editor -or -not (Test-Path $editor)) { Bad 'UnrealEditor.exe not found' }
     elseif (-not (Test-Path (Join-Path $Root 'Binaries\Win64\UnrealEditor-WolfpackCity.dll'))) { Bad 'game module not built: run with -Build first' }
     elseif (-not $hasLevel) {
         Info 'opening the editor and creating L_NCState (Tools/editor/create_level.py); press Play when it says "ready".'
-        Start-Process $editor -ArgumentList "`"$Project`"", "-ExecutePythonScript=`"$(Join-Path $Root 'Tools\editor\create_level.py')`""
+        Start-Process $editor -ArgumentList (@("`"$Project`"") + $extra + @("-ExecutePythonScript=`"$(Join-Path $Root 'Tools\editor\create_level.py')`""))
         Ok 'editor launched'
     } elseif ($Game) {
-        Start-Process $editor -ArgumentList "`"$Project`"", '-game', '-windowed', '-ResX=1600', '-ResY=900', '-log'
+        Start-Process $editor -ArgumentList (@("`"$Project`"", '-game', '-windowed', '-ResX=1600', '-ResY=900', '-log') + $extra)
         Ok 'game launched (~ opens the console; wolfhelp lists commands)'
     } else {
-        Start-Process $editor -ArgumentList "`"$Project`""
+        Start-Process $editor -ArgumentList (@("`"$Project`"") + $extra)
         Ok 'editor launched: press Play (Alt+P)'
     }
 }

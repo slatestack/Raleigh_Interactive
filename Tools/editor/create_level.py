@@ -148,6 +148,13 @@ def main() -> None:
         else:
             W.warn("Cesium DynamicPawn not found; skipping (the 'fly' command covers flying).")
 
+    # Cesium recommends turning World Bounds Checks off (large coordinates near the globe).
+    try:
+        world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+        world.get_world_settings().set_editor_property("enable_world_bounds_checks", False)
+    except Exception as e:  # noqa: BLE001
+        W.warn(f"could not turn off World Bounds Checks: {e}")
+
     les.save_current_level()
     W.log(f"{LEVEL} ready. Press Play: you spawn at the Belltower once the tiles under you stream in.")
 
