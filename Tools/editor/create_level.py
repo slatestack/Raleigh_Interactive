@@ -141,6 +141,7 @@ def main() -> None:
     if not args.no_dynamic_pawn:
         pawn_cls = unreal.EditorAssetLibrary.load_blueprint_class("/CesiumForUnreal/DynamicPawn.DynamicPawn")
         if pawn_cls:
+            W.delete_actors_of_class(pawn_cls)  # re-running the script must not stack copies
             pawn = W.spawn(pawn_cls, loc + unreal.Vector(0, 0, 30000), unreal.Rotator(0, -30, yaw), label="DynamicPawn_Flying", folder="Cesium")  # Rotator(roll, pitch, yaw)
             W.set_props(pawn, {"auto_possess_player": unreal.AutoReceiveInput.DISABLED})
             not_spatially_loaded(pawn)
