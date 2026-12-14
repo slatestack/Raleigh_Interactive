@@ -60,7 +60,9 @@ function Find-Engine([string]$Want) {
         } catch { }
     }
     # Default "Epic Games" folders on every drive.
+    # The new Epic launcher installs engines under the user profile (C:\Users\<you>\Epic Games\UE_5.x).
     $bases = @("$env:ProgramFiles\Epic Games")
+    if ($env:USERPROFILE) { $bases += (Join-Path $env:USERPROFILE 'Epic Games') }
     Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue | ForEach-Object {
         $bases += (Join-Path $_.Root 'Program Files\Epic Games')
         $bases += (Join-Path $_.Root 'Epic Games')
