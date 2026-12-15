@@ -73,3 +73,37 @@ export function animatePerson(parts, phase, amount, airborne = false) {
   parts.torso.position.y = bob;
   parts.head.position.y = bob;
 }
+
+/**
+ * A seated person baked into one geometry with vertex colours (for car drivers and bus
+ * passengers that never move). Origin is the hip point; faces -z. arms: 'wheel' or 'lap'.
+ */
+export function seatedFigureGeometry({ shirt = 0x445566, pants = 0x2a3040, skin = 0xc89070, hair = 0x2b1d14 } = {}, scale = 1, arms = 'lap') {
+  const G = personGeometries();
+  const col = new THREE.Color();
+  const tint = (geo, c, m) => {
+    const g = geo.clone();
+    col.set(c);
+    const a = g.attributes.color;
+    for (let i = 0; i < a.count; i++) a.setXYZ(i, a.getX(i) * col.r, a.getY(i) * col.g, a.getZ(i) * col.b);
+    if (m) g.applyMatrix4(m);
+    return g;
+  };
+  const M = (rx, x, y) => new THREE.Matrix4().makeTranslation(x, y, 0).multiply(new THREE.Matrix4().makeRotationX(rx));
+  const armRot = arms === 'wheel' ? 1.05 : 0.55;
+  const parts = [
+    tint(G.torso, shirt), tint(G.head, skin), tint(G.hair, hair),
+    tint(G.leg, pants, M(1.38, -0.11, 0.85)), tint(G.leg, pants, M(1.38, 0.11, 0.85)),
+    tint(G.arm, shirt, M(armRot, -0.27, 1.42)), tint(G.arm, shirt, M(armRot, 0.27, 1.42)),
+  ];
+  const g = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)));
+  g.translate(0, -0.85, 0).scale(scale, scale, scale);
+  return g;
+}
+
+/** Pose a makePerson() figure sitting (legs forward); call after animatePerson each frame. */
+export function poseSeated(parts, armsForward = true) {
+  parts.legL.rotation.x = 1.38; parts.legR.rotation.x = 1.38;
+  parts.armL.rotation.x = armsForward ? 1.05 : 0.55; parts.armR.rotation.x = armsForward ? 1.05 : 0.55;
+  parts.torso.position.y = 0; parts.head.position.y = 0;
+}

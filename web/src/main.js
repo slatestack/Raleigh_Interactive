@@ -8,6 +8,7 @@ import { PlayerCar, Traffic, yawOf } from './traffic.js';
 import { Interior, kindOfBuilding } from './interior.js';
 import { HUD } from './hud.js';
 import { Sound } from './audio.js';
+import { poseSeated } from './figure.js';
 import { formatClock, raleighNow, raleighToUTC, sunPosition } from './solar.js';
 
 const ORIGIN = { lat: 35.78629, lon: -78.66378 };
@@ -164,16 +165,47 @@ async function start() {
     hud.toast(`Travelled to ${l.name}`);
     if (playing && !dragLook) lockPointer();
   }
+  // ---- vehicle cameras: C cycles; the choice is remembered per vehicle -----------------------------
+  const CAMS = {
+    drive: [['chase', 'Chase camera'], ['driver', "Driver's seat"], ['back', 'Back seat'], ['hood', 'Hood camera']],
+    bus: [['chase', 'Outside the bus'], ['seat', 'Your seat'], ['aisle', 'Down the aisle'], ['front', 'Front, by the driver']],
+  };
+  const camPref = { drive: store.get('camDrive', 0), bus: store.get('camBus', 0) };
+  let vehYaw = 0;
+  function camName() { const list = CAMS[mode]; return list ? list[(camPref[mode] || 0) % list.length][0] : 'chase'; }
+  function cycleCam() {
+    const list = CAMS[mode];
+    camPref[mode] = ((camPref[mode] || 0) + 1) % list.length;
+    store.set(mode === 'drive' ? 'camDrive' : 'camBus', camPref[mode]);
+    if (camName() !== 'chase') { player.yaw = vehYaw; player.pitch = -0.08; }
+    hud.toast(`Camera: ${list[camPref[mode]][1]}  (C to change)`);
+  }
+  /** Sit the player's figure in a vehicle seat (it rides along as a child of the model). */
+  function seat(model, pos, scale, armsForward) {
+    model.add(player.model);
+    player.model.position.copy(pos);
+    player.model.position.y -= 0.85 * scale; // pos is the hip point; the figure's origin is its feet
+    player.model.rotation.set(0, 0, 0);
+    player.model.scale.setScalar(scale);
+    poseSeated(player.parts, armsForward);
+  }
   function enterCar() {
     mode = 'drive';
-    player.model.visible = false;
-    player.yaw = yawOf(car.dx, car.dy);
-    hud.toast('Driving: W gas, S brake/reverse, A/D steer, Shift boost, Space handbrake. E to get out.', 4200);
+    const L = car.model.userData.layout;
+    seat(car.model, L.driver, L.scale, true);
+    vehYaw = player.yaw = yawOf(car.dx, car.dy);
+    if (camName() !== 'chase') player.pitch = -0.08;
+    sound.door();
+    hud.toast('Driving: W gas, S brake/reverse, A/D steer, Shift boost, Space handbrake, Q horn. C changes camera. E to get out.', 4600);
   }
   function boardBus(b) {
     mode = 'bus'; bus = b;
-    player.model.visible = false;
-    hud.toast(`On Campus ${b.n}. Press E to get off anywhere.`);
+    const L = b.model.userData.layout;
+    seat(b.model, L.seat, L.scale, false);
+    vehYaw = player.yaw = yawOf(b.dx, b.dy);
+    if (camName() !== 'chase') player.pitch = -0.08;
+    sound.door();
+    hud.toast(`On Wolfline ${b.n}. C changes camera (try "Your seat"). E to get off anywhere.`, 4600);
   }
   /** Step out of the car or bus beside it. */
   function leaveVehicle(announce = true) {
@@ -187,7 +219,11 @@ async function start() {
     }
     if (mode === 'drive') car.v = 0;
     mode = 'foot'; bus = null;
-    player.model.visible = true;
+    scene.add(player.model);
+    player.model.scale.setScalar(1);
+    player.model.rotation.set(0, player.facing, 0);
+    player.model.position.copy(player.pos);
+    setNear(0.5);
     if (announce) hud.toast('On foot');
   }
   function enterBuilding(b) {
@@ -251,7 +287,7 @@ async function start() {
     if (mode === 'bus') return 'E  ·  Get off the bus';
     if (car.placed && Math.hypot(car.x - player.mapX, car.y - player.mapY) < 4.5) return 'E  ·  Drive your car';
     const b = traffic.nearestBus(player.mapX, player.mapY, 8);
-    if (b) return b.v < 1.5 ? `E  ·  Board Campus ${b.n}` : `Campus ${b.n} is pulling in…`;
+    if (b) return b.v < 1.5 ? `E  ·  Board Wolfline ${b.n}` : `Wolfline ${b.n} is pulling in…`;
     const l = nearestLandmark();
     const door = world.doorNear(player.mapX, player.mapY);
     if (door) return `E  ·  Go into ${door.n || 'the building'}${l ? `   ·   R  ·  Read about ${l.name}` : ''}`;
@@ -284,6 +320,7 @@ async function start() {
       case 'AltLeft': case 'KeyX': player.walkToggle = !player.walkToggle; hud.toast(player.walkToggle ? 'Walk' : 'Jog'); e.preventDefault(); break;
       case 'KeyQ': if (mode === 'drive') sound.horn(); break;
       case 'KeyN': setVolume(volume > 0 ? 0 : (store.get('volumeOn', 0.8) || 0.8)); hud.toast(volume > 0 ? 'Sound on' : 'Sound off'); break;
+      case 'KeyC': if (mode !== 'foot') cycleCam(); break;
       case 'KeyT': game.hours = (game.hours + 1) % 24; hud.toast(`Time: ${formatClock(game.hours)}`); break;
       case 'KeyH': $('help').hidden = !$('help').hidden; break;
       case 'KeyB': beams = !beams; world.setBeamsVisible(beams); hud.toast(beams ? 'Landmark beams on' : 'Landmark beams off'); break;
@@ -372,10 +409,10 @@ async function start() {
       if (car.update(dt, active ? input : {}, traffic.cars.concat(traffic.buses)) && before > 3 && t > thudUntil) {
         sound.thud(Math.min(1, before / 15)); thudUntil = t + 0.6;
       }
-      followVehicle(car, dt, 9, 0);
+      followVehicle(car, car.model, dt, 9, 0);
       speed = Math.abs(car.v);
     } else if (mode === 'bus') {
-      followVehicle(bus, dt, 16, 1.4);
+      followVehicle(bus, bus.model, dt, 16, 1.4);
       speed = bus.v;
     } else {
       player.update(dt, active ? input : {});
@@ -446,20 +483,44 @@ async function start() {
     }
     requestAnimationFrame(frame);
   }
-  /** Camera follows a vehicle; it swings in behind unless you looked around in the last 1.5 s. */
-  function followVehicle(v, dt, dist, lift) {
+  function setNear(n) { if (camera.near !== n) { camera.near = n; camera.updateProjectionMatrix(); } }
+  /** Camera follows a vehicle: chase camera behind it, or a seat inside it (mouse looks around). */
+  const eye = new THREE.Vector3(), lookAt = new THREE.Vector3();
+  function followVehicle(v, model, dt, dist, lift) {
     player.pos.set(v.x, world.ground(v.x, v.y) + lift, -v.y);
-    player.model.position.copy(player.pos);
-    if (performance.now() - lastLook > 1500) {
-      const want = yawOf(v.dx, v.dy);
-      const d = ((want - player.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-      player.yaw += d * (1 - Math.exp(-3 * dt));
-      player.pitch += (-0.2 - player.pitch) * (1 - Math.exp(-2 * dt));
+    const yv = yawOf(v.dx, v.dy);
+    const turn = ((yv - vehYaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+    vehYaw = yv;
+    const cam = camName();
+    if (cam === 'chase') {
+      setNear(0.5);
+      if (performance.now() - lastLook > 1500) {
+        const d = ((yv - player.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+        player.yaw += d * (1 - Math.exp(-3 * dt));
+        player.pitch += (-0.2 - player.pitch) * (1 - Math.exp(-2 * dt));
+      }
+      const keep = player.camDist;
+      player.camDist = Math.max(keep, dist);
+      player.updateCamera(dt);
+      player.camDist = keep;
+      return;
     }
-    const keep = player.camDist;
-    player.camDist = Math.max(keep, dist);
-    player.updateCamera(dt);
-    player.camDist = keep;
+    // inside: the view turns with the vehicle; the mouse looks around; it eases back to the
+    // road ahead from the driver's seat and the hood
+    setNear(0.05);
+    player.yaw += turn;
+    if ((cam === 'driver' || cam === 'hood' || cam === 'front') && performance.now() - lastLook > 2000) {
+      const d = ((yv - player.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+      player.yaw += d * (1 - Math.exp(-2.5 * dt));
+      player.pitch += (-0.08 - player.pitch) * (1 - Math.exp(-2 * dt));
+    }
+    model.updateMatrixWorld(true);
+    eye.copy(model.userData.layout.cams[cam]).applyMatrix4(model.matrixWorld);
+    const p = player.pitch + model.rotation.x, cp = Math.cos(p);
+    lookAt.set(eye.x - Math.sin(player.yaw) * cp, eye.y + Math.sin(p), eye.z - Math.cos(player.yaw) * cp);
+    camera.position.copy(eye);
+    camera.lookAt(lookAt);
+    player.camReady = false; // the chase camera starts fresh when you switch back
   }
 
   game.sun = sunPosition(game.utc, ORIGIN.lat, ORIGIN.lon);
@@ -468,7 +529,7 @@ async function start() {
   startScreen.hidden = false;
   $('stats').textContent = `${data.buildings.length.toLocaleString()} buildings · ${data.roads.length.toLocaleString()} streets and paths · ${world.treeCount.toLocaleString()} trees`;
   window.__wolf = { player, world, game, hud, renderer, scene, camera, THREE, travel, play, TUNING, campus, traffic, car, walkNet, driveNet, busNet,
-    get mode() { return mode; }, get inside() { return inside; }, sound, interact, enterBuilding, exitBuilding }; // handy for debugging in the console
+    get mode() { return mode; }, get inside() { return inside; }, get cam() { return camName(); }, cycleCam, sound, interact, enterBuilding, exitBuilding }; // handy for debugging in the console
   frame();
 }
 

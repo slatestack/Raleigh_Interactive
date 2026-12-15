@@ -345,7 +345,7 @@ export class Interior {
       for (let x = -W / 2 + 3; x < W / 2 - 3; x += 2.8) for (const y of [D / 2 - 3.2]) {
         M.box(x, y + 2.6, 0.006, 0.1, 0.01, 5, 0xffffff);
         if (R() < 0.65) {
-          const car = makeCarModel([0xcc0000, 0xf2f2f2, 0x1d1d1f, 0x8a9199, 0x2a4d8f][Math.floor(R() * 5)], false);
+          const car = makeCarModel([0xcc0000, 0xf2f2f2, 0x1d1d1f, 0x8a9199, 0x2a4d8f][Math.floor(R() * 5)], R() < 0.4 ? 'suv' : 'sedan', false);
           car.position.set(x + 1.4, 0, -y); car.rotation.y = 0;
           this.group.add(car);
           this.solid(x + 1.4, y, 2, 4.4);

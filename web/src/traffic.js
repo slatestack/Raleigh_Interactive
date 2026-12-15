@@ -2,108 +2,17 @@
 // and your own car with arcade driving and building collision.
 // Map metres: x east, y north. Models face -z; yaw for map direction (dx, dy) = atan2(-dx, dy).
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { CAR_PARTS, carGeometries, carMaterials, makeBusModel, makeCarModel } from './vehicles.js';
 import { pointAlong } from './network.js';
 
-const CAR_COLORS = [0xcc0000, 0xf2f2f2, 0x1d1d1f, 0x8a9199, 0x2a4d8f, 0x3f6b3a, 0xd9b44a, 0x6b2b2b, 0xb0b5ba, 0x14304f];
+// luxury paint: gloss black, pearl white, silver, graphite, deep blue, burgundy, champagne, British green
+const CAR_COLORS = [0x0d0e10, 0xeeeeea, 0xb4b9bf, 0x4a4e54, 0x14284a, 0x5a1420, 0xc8b48c, 0x1f3a2c, 0x0d0e10, 0xeeeeea, 0x8a9199];
 const SPEED = { primary: 14, secondary: 12.5, tertiary: 11, residential: 8.5, unclassified: 8, living_street: 5, service: 5, unknown: 7 };
 const UP = new THREE.Vector3(0, 1, 0);
 function rnd(i) { const s = Math.sin(i * 57.3 + 7.7) * 43758.5453; return s - Math.floor(s); }
 export const yawOf = (dx, dy) => Math.atan2(-dx, dy);
 
-/** Extrude a side profile (points as [along, up], front = negative along) to a given width. */
-function profile(points, width, bevel = 0.07) {
-  const shape = new THREE.Shape();
-  shape.moveTo(points[0][0], points[0][1]);
-  for (let i = 1; i < points.length; i++) {
-    const p = points[i];
-    if (p.length === 4) shape.quadraticCurveTo(p[0], p[1], p[2], p[3]);
-    else shape.lineTo(p[0], p[1]);
-  }
-  shape.closePath();
-  const g = new THREE.ExtrudeGeometry(shape, { depth: width - 2 * bevel, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: 8 });
-  g.rotateY(-Math.PI / 2);                 // shape x -> model z (length), extrusion -> model x
-  g.translate((width - 2 * bevel) / 2, 0, 0);
-  g.computeVertexNormals();
-  return g;
-}
-
-function paintGeo(geo, c) {
-  const n = geo.attributes.position.count;
-  geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(c), 3));
-  return geo;
-}
-
-let carCache = null;
-function carGeometries() {
-  if (carCache) return carCache;
-  // side silhouette: bumper, hood, windshield, roof, rear window, trunk
-  const body = profile([
-    [-2.15, 0.3], [-2.28, 0.32, -2.28, 0.58], [-2.25, 0.8, -2.0, 0.85], [-1.05, 0.95],
-    [-0.38, 1.4], [-0.25, 1.47, -0.05, 1.47], [0.65, 1.47], [0.85, 1.46, 0.95, 1.36],
-    [1.55, 1.0], [2.12, 0.96], [2.3, 0.92, 2.27, 0.6], [2.25, 0.32, 2.12, 0.3],
-  ], 1.84);
-  // tinted glass: wraps the cabin slightly outside the body so it shows on every side
-  const cabin = profile([
-    [-1.08, 0.93], [-0.42, 1.43], [-0.3, 1.38], [0.72, 1.38], [0.9, 1.43], [1.6, 1.0], [1.5, 0.95],
-  ], 1.9, 0);
-  const wheel = (x, z) => [
-    paintGeo(new THREE.CylinderGeometry(0.34, 0.34, 0.24, 20).rotateZ(Math.PI / 2).translate(x, 0.34, z), 0.14),
-    paintGeo(new THREE.CylinderGeometry(0.2, 0.2, 0.25, 16).rotateZ(Math.PI / 2).translate(x, 0.34, z), 0.78),
-  ];
-  const wheels = mergeGeometries([...wheel(-0.86, -1.38), ...wheel(0.86, -1.38), ...wheel(-0.86, 1.42), ...wheel(0.86, 1.42)]);
-  const lamp = (x) => new THREE.CapsuleGeometry(0.09, 0.22, 3, 8).rotateZ(Math.PI / 2).translate(x, 0.72, -2.24);
-  const lights = mergeGeometries([lamp(-0.6), lamp(0.6)]);
-  carCache = { body, cabin, wheels, lights };
-  for (const g of Object.values(carCache)) g.userData.shared = true; // never disposed
-  return carCache;
-}
-
-export function makeCarModel(color = 0xcc0000, stripe = true) {
-  const g = new THREE.Group();
-  const geo = carGeometries();
-  const add = (geom, mat) => { const m = new THREE.Mesh(geom, mat); m.castShadow = true; g.add(m); return m; };
-  add(geo.body, new THREE.MeshLambertMaterial({ color }));
-  add(geo.cabin, new THREE.MeshLambertMaterial({ color: 0x1f2a33 }));
-  add(geo.wheels, new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }));
-  if (stripe) {
-    for (const x of [-0.16, 0.16]) add(new THREE.BoxGeometry(0.14, 0.02, 1.2).translate(x, 0.965, -1.6).rotateX(0), new THREE.MeshLambertMaterial({ color: 0xffffff }));
-  }
-  const lights = add(geo.lights, new THREE.MeshBasicMaterial({ color: 0xfff1c4 }));
-  g.userData.lights = lights;
-  return g;
-}
-
-function makeBusModel(n) {
-  const g = new THREE.Group();
-  const add = (geom, color, basic = false) => {
-    const m = new THREE.Mesh(geom, basic ? new THREE.MeshBasicMaterial({ color }) : new THREE.MeshLambertMaterial({ color, vertexColors: !!geom.attributes.color }));
-    m.castShadow = true; g.add(m); return m;
-  };
-  add(profile([[-5.95, 0.32], [-6.05, 0.32, -6.05, 0.6], [-6.1, 2.6], [-6.05, 3.2, -5.6, 3.22], [5.7, 3.22], [6.05, 3.2, 6.05, 2.8], [6.05, 0.6], [6.05, 0.32, 5.9, 0.32]], 2.55, 0.1), 0xcc0000);
-  add(profile([[-6.16, 1.35], [-6.17, 2.85], [5.55, 2.85], [5.55, 1.75], [-4.9, 1.75], [-5.2, 1.35]], 2.62, 0), 0x1c2731);   // windshield + window band
-  add(new THREE.BoxGeometry(2.3, 0.08, 11.2).translate(0, 3.27, 0), 0xf4f1ec);       // white roof
-  add(new THREE.BoxGeometry(2.62, 0.28, 11.6).translate(0, 0.62, 0), 0xf4f1ec);      // white skirt stripe
-  const wheel = (x, z) => [
-    paintGeo(new THREE.CylinderGeometry(0.5, 0.5, 0.3, 22).rotateZ(Math.PI / 2).translate(x, 0.5, z), 0.14),
-    paintGeo(new THREE.CylinderGeometry(0.28, 0.28, 0.31, 16).rotateZ(Math.PI / 2).translate(x, 0.5, z), 0.75),
-  ];
-  add(mergeGeometries([...wheel(-1.16, -4), ...wheel(1.16, -4), ...wheel(-1.16, 3.8), ...wheel(1.16, 3.8)]), 0xffffff);
-  // destination sign
-  const c = document.createElement('canvas'); c.width = 256; c.height = 40;
-  const x = c.getContext('2d');
-  x.fillStyle = '#111'; x.fillRect(0, 0, 256, 40);
-  x.fillStyle = '#ffb000'; x.font = 'bold 26px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.fillText(`CAMPUS ${n}`, 128, 21);
-  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.3), new THREE.MeshBasicMaterial({ map: tex }));
-  sign.position.set(0, 2.98, -6.2); sign.rotation.y = Math.PI;
-  g.add(sign);
-  const lamp = (lx) => new THREE.CapsuleGeometry(0.11, 0.3, 3, 8).rotateZ(Math.PI / 2).translate(lx, 0.95, -6.13);
-  const lights = add(mergeGeometries([lamp(-0.85), lamp(0.85)]), 0xfff1c4, true);
-  g.userData.lights = lights;
-  return g;
-}
+export { makeCarModel };
 
 /** An agent that follows the road graph: edge by edge, choosing a turn at each junction. */
 class Driver {
@@ -161,21 +70,35 @@ class Driver {
 export class Traffic {
   constructor(world, scene, driveNet, busNet, count, buses = 4) {
     this.world = world; this.scene = scene;
-    const geo = carGeometries();
-    const lam = (c) => new THREE.MeshLambertMaterial({ color: c });
-    const mk = (g, m) => { const x = new THREE.InstancedMesh(g, m, count); x.castShadow = true; x.frustumCulled = false; scene.add(x); return x; };
-    this.inst = { body: mk(geo.body, lam(0xffffff)), cabin: mk(geo.cabin, lam(0x1f2a33)), wheels: mk(geo.wheels, new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true })),
-      lights: mk(geo.lights, new THREE.MeshBasicMaterial({ color: 0xfff1c4 })) };
+    // two luxury body styles, each one instanced set of meshes (6 draw calls per style)
+    const kinds = ['sedan', 'suv'];
+    this.sets = kinds.map((kind) => {
+      const geo = carGeometries(kind, true), mat = carMaterials(0xffffff);
+      const meshes = {};
+      for (const k of CAR_PARTS) {
+        const m = new THREE.InstancedMesh(geo[k], mat[k], Math.max(1, count));
+        m.castShadow = k === 'body' || k === 'wheels';
+        m.frustumCulled = false; m.count = 0;
+        if (k === 'glass') m.renderOrder = 2;
+        scene.add(m); meshes[k] = m;
+      }
+      return { kind, meshes, cars: [] };
+    });
     const col = new THREE.Color();
     this.cars = [];
     if (driveNet.mainNodes.length) {
       for (let i = 0; i < count; i++) {
-        this.inst.body.setColorAt(i, col.set(CAR_COLORS[Math.floor(rnd(i + 3) * CAR_COLORS.length)]));
         const d = new Driver(driveNet, i * 17 + 5);
         d.v = d.limit * 0.6;
+        const set = this.sets[rnd(i + 11) < 0.4 ? 1 : 0];
+        d.slot = set.cars.length; set.cars.push(d);
+        set.meshes.body.setColorAt(d.slot, col.set(CAR_COLORS[Math.floor(rnd(i + 3) * CAR_COLORS.length)]));
         this.cars.push(d);
       }
-      this.inst.body.instanceColor.needsUpdate = true;
+      for (const set of this.sets) {
+        for (const k of CAR_PARTS) set.meshes[k].count = set.cars.length;
+        if (set.meshes.body.instanceColor) set.meshes.body.instanceColor.needsUpdate = true;
+      }
     }
     this.buses = [];
     if (busNet.mainNodes.length) {
@@ -219,14 +142,16 @@ export class Traffic {
       c.advance(dist);
       if (c.isBus) c.stopIn -= dist;
     }
-    this.cars.forEach((c, i) => {
-      const [gz, pitch] = this.slope(c.x, c.y, c.dx, c.dy, 1.6);
-      this.q.setFromEuler(this.e.set(pitch, yawOf(c.dx, c.dy), 0, 'YXZ'));
-      this.m.compose(this.p.set(c.x, gz, -c.y), this.q, this.one);
-      for (const k of ['body', 'cabin', 'wheels', 'lights']) this.inst[k].setMatrixAt(i, this.m);
-    });
-    for (const k of ['body', 'cabin', 'wheels', 'lights']) this.inst[k].instanceMatrix.needsUpdate = true;
-    this.inst.lights.visible = night > 0.3;
+    for (const set of this.sets) {
+      set.cars.forEach((c, i) => {
+        const [gz, pitch] = this.slope(c.x, c.y, c.dx, c.dy, 1.6);
+        this.q.setFromEuler(this.e.set(pitch, yawOf(c.dx, c.dy), 0, 'YXZ'));
+        this.m.compose(this.p.set(c.x, gz, -c.y), this.q, this.one);
+        for (const k of CAR_PARTS) set.meshes[k].setMatrixAt(i, this.m);
+      });
+      for (const k of CAR_PARTS) set.meshes[k].instanceMatrix.needsUpdate = true;
+      set.meshes.lights.visible = night > 0.3;
+    }
     for (const b of this.buses) {
       const [gz, pitch] = this.slope(b.x, b.y, b.dx, b.dy, 4);
       b.model.position.set(b.x, gz, -b.y);
@@ -253,7 +178,7 @@ export class Traffic {
 export class PlayerCar {
   constructor(world, scene) {
     this.world = world;
-    this.model = makeCarModel(0xcc0000, true);
+    this.model = makeCarModel(0x9e0b16, 'sedan', false); // your car: Wolfpack red luxury sedan
     this.model.visible = false;
     scene.add(this.model);
     this.x = 0; this.y = 0; this.ang = 0; this.v = 0; this.placed = false;

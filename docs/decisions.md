@@ -2,6 +2,27 @@
 
 Newest first. One short entry per task: what changed, why, and anything the next session must know.
 
+## 2026-12-15 — Luxury cars with cabins, vehicle cameras, riding inside the Wolfline bus
+
+- vehicles.js (new): two luxury body styles, a long sedan and an SUV. Each is built from side
+  profiles: a hood section and a trunk section with wheel arches, thin door skins, a roof panel
+  and a bottomless glass greenhouse. That leaves the cabin open to view: leather seats, wood
+  trim, a dashboard with a screen, a console, a steering wheel, a headliner, and a seated
+  driver in traffic cars. Trim adds black pillars, chrome, a slatted grille, LED lamps, a
+  full-width tail bar, mirrors, handles, ten-spoke alloys and exhausts. Paint and trim use Phong
+  for a gloss highlight; that is the one exception to "Lambert only".
+- Traffic: 6 instanced meshes per body style (12 calls for all cars). Up to about +300k
+  triangles with medium traffic. Low quality keeps 25 cars.
+- Your car is a Wolfpack-red sedan. You sit in the driver's seat (the figure is re-parented to
+  the car and posed seated). C cycles Chase / Driver's seat / Back seat / Hood. Inside views
+  turn with the car, the mouse looks around, and the view eases back to the road. While inside,
+  camera.near drops to 0.05 so the dashboard is not clipped.
+- Wolfline bus: hollow low-floor body with door openings, window glass, 30+ seats, yellow grab
+  poles, ceiling light strips, wheel humps, a driver, and seated students. "WOLFLINE" on the
+  sign and sides. When you board you sit in a window seat. C cycles Outside / Your seat /
+  Down the aisle / Front.
+- Ceilings use up-facing normals so they take sky light, not the green ground bounce.
+
 ## 2026-12-15 — Real terrain, tunnel under the railway, sound
 
 - Terrain: `fetch_terrain.py` samples AWS Terrain Tiles (terrarium, zoom 15, USGS 3DEP; zoom 16
