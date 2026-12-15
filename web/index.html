@@ -115,6 +115,7 @@ h1,h2,.cond{font-family:"Barlow Condensed",Barlow,sans-serif}
       <span><kbd>V</kbd></span><span>Call your car · <kbd>E</kbd> to drive it</span>
       <span><kbd>E</kbd></span><span>Board a campus bus when it stops</span>
       <span><kbd>F</kbd></span><span>Fly mode · <kbd>H</kbd> all controls</span>
+      <span><kbd>N</kbd></span><span>Sound on/off (turn your volume up)</span>
     </div>
     <button id="play">Start exploring</button>
     <div id="stats"></div>
@@ -146,6 +147,8 @@ h1,h2,.cond{font-family:"Barlow Condensed",Barlow,sans-serif}
     <span><kbd>W / S</kbd></span><span>Car: gas / brake, reverse</span>
     <span><kbd>A / D</kbd></span><span>Car: steer</span>
     <span><kbd>Space</kbd></span><span>Car: handbrake</span>
+    <span><kbd>Q</kbd></span><span>Car: horn</span>
+    <span><kbd>N</kbd></span><span>Sound on/off (menu: volume)</span>
     <span><kbd>M</kbd></span><span>Map and fast travel</span>
     <span><kbd>T</kbd></span><span>Skip one hour</span>
     <span><kbd>B</kbd></span><span>Landmark beams</span>
@@ -165,6 +168,11 @@ h1,h2,.cond{font-family:"Barlow Condensed",Barlow,sans-serif}
     <option value="30">Clock: 1 day = 48 min</option>
     <option value="120">Clock: 1 day = 12 min</option>
     <option value="0">Clock: paused</option>
+  </select>
+  <select id="volume" aria-label="Sound volume">
+    <option value="0.8">Sound: on</option>
+    <option value="0.35">Sound: low</option>
+    <option value="0">Sound: off</option>
   </select>
   <button id="reset-pos" title="Back to the Belltower">Belltower</button>
   <button id="map-button">Map (M)</button>

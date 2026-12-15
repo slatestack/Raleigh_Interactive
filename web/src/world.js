@@ -5,13 +5,15 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { makeAtlas, useAtlas } from './textures.js';
 import { addDetailedBuilding, applyKnownFacts, chooseDoor, familyOf } from './buildings.js';
-import { brickPaverTexture, herringboneTexture, makeBelltower, makeLamps, makeTunnel } from './details.js';
+import { brickPaverTexture, herringboneTexture, makeBelltower, makeLamps, makeTunnel, tunnelSite, TUNNEL } from './details.js';
+import { Terrain, groundMaterial, groundTexture } from './terrain.js';
 
 const CHUNK = 256;            // metres per draw chunk (lets the GPU skip what is off screen)
 const GRID = 16;              // metres per collision/lookup cell
 
-export const LAYER_Y = { ground: -0.32, woods: -0.27, dirt: -0.25, grass: -0.24, pitch: -0.2, track: -0.2,
-  parking: -0.17, plaza: -0.16, water: -0.14, pool: -0.13, stream: -0.12, path: -0.08, steps: -0.08, rail: -0.04, road: -0.02, marking: 0.0 };
+// Heights above the terrain surface (metres) for things draped on it.
+export const LAYER_Y = { ground: 0, plaza: 0.05, stream: 0.04, path: 0.06, steps: 0.06, rail: 0.1, road: 0.08, curb: 0.07, marking: 0.11 };
+let G = () => 0; // ground height at (x, north); set by the World
 
 const AREA_COLOR = {
   woods: 0x4f7a3a, dirt: 0xb59a74, grass: 0x7fae4f, pitch: 0x5fa845, track: 0xb5553e,
@@ -50,8 +52,9 @@ function chunkKey(x, n) { return `${Math.floor(x / CHUNK)},${Math.floor(n / CHUN
 /** Accumulates non-indexed triangles with normal, colour and uv; one per draw chunk. */
 const ZERO2 = [0, 0];
 class Builder {
-  constructor() { this.p = []; this.n = []; this.c = []; this.u = []; this.t = []; }
+  constructor() { this.p = []; this.n = []; this.c = []; this.u = []; this.t = []; this.yOff = 0; }
   tri(a, b, c, normal, color, ua = [0, 0], ub = [0, 0], uc = [0, 0], tile = ZERO2) {
+    if (this.yOff) { a = [a[0], a[1] + this.yOff, a[2]]; b = [b[0], b[1] + this.yOff, b[2]]; c = [c[0], c[1] + this.yOff, c[2]]; }
     // a, b, c are [x, y, z]; make the winding agree with the intended normal.
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
     const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
@@ -133,39 +136,82 @@ function addPolygon(builder, outer, holes, y, color, uvScale = 0) {
   }
 }
 
-function addRibbon(builder, flat, width, y, color, roundJoints) {
+/** A strip of `width` along a polyline, draped over the ground (hf) `off` metres above it. */
+function addRibbon(builder, flat, width, off, color, roundJoints, hf = G) {
   const hw = width / 2;
-  const n = flat.length / 2;
+  // subdivide so the strip follows the terrain (every ~6 m)
+  const pts = [flat[0], flat[1]];
+  for (let i = 2; i < flat.length; i += 2) {
+    const ax = flat[i - 2], ay = flat[i - 1], bx = flat[i], by = flat[i + 1];
+    const k = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 6));
+    for (let s = 1; s <= k; s++) pts.push(ax + ((bx - ax) * s) / k, ay + ((by - ay) * s) / k);
+  }
+  const n = pts.length / 2;
   let along = 0;
-  const alongAt = [0];
-  for (let i = 0; i < n - 1; i++) { along += Math.hypot(flat[2 * i + 2] - flat[2 * i], flat[2 * i + 3] - flat[2 * i + 1]); alongAt.push(along); }
+  const y = (x, yy) => hf(x, yy) + off;
   for (let i = 0; i < n - 1; i++) {
-    const ax = flat[2 * i], ay = flat[2 * i + 1], bx = flat[2 * i + 2], by = flat[2 * i + 3];
+    const ax = pts[2 * i], ay = pts[2 * i + 1], bx = pts[2 * i + 2], by = pts[2 * i + 3];
     const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy);
     if (len < 0.01) continue;
     const ox = (-dy / len) * hw, oy = (dx / len) * hw;
-    const p1 = [ax + ox, y, -(ay + oy)], p2 = [ax - ox, y, -(ay - oy)];
-    const p3 = [bx - ox, y, -(by - oy)], p4 = [bx + ox, y, -(by + oy)];
-    const u0 = alongAt[i], u1 = alongAt[i + 1];
+    const p1 = [ax + ox, y(ax + ox, ay + oy), -(ay + oy)], p2 = [ax - ox, y(ax - ox, ay - oy), -(ay - oy)];
+    const p3 = [bx - ox, y(bx - ox, by - oy), -(by - oy)], p4 = [bx + ox, y(bx + ox, by + oy), -(by + oy)];
+    const u0 = along, u1 = along + len;
     builder.tri(p1, p2, p3, UP, color, [u0, width], [u0, 0], [u1, 0]);
     builder.tri(p1, p3, p4, UP, color, [u0, width], [u1, 0], [u1, width]);
+    along = u1;
   }
   if (roundJoints) {
     const seg = width > 6 ? 10 : 6;
-    for (let i = 0; i < n; i++) {
-      const cx = flat[2 * i], cy = flat[2 * i + 1];
+    let u = 0;
+    for (let i = 0; i < flat.length; i += 2) {
+      const cx = flat[i], cy = flat[i + 1];
+      if (i > 0) u += Math.hypot(cx - flat[i - 2], cy - flat[i - 1]);
+      const yc = y(cx, cy);
       for (let s = 0; s < seg; s++) {
         const a0 = (s / seg) * Math.PI * 2, a1 = ((s + 1) / seg) * Math.PI * 2;
-        const u = alongAt[i];
-        builder.tri([cx, y, -cy], [cx + Math.cos(a0) * hw, y, -(cy + Math.sin(a0) * hw)],
-          [cx + Math.cos(a1) * hw, y, -(cy + Math.sin(a1) * hw)], UP, color,
+        const x0 = cx + Math.cos(a0) * hw, y0 = cy + Math.sin(a0) * hw, x1 = cx + Math.cos(a1) * hw, y1 = cy + Math.sin(a1) * hw;
+        builder.tri([cx, yc, -cy], [x0, y(x0, y0), -y0], [x1, y(x1, y1), -y1], UP, color,
           [u, hw], [u + Math.cos(a0) * hw, hw + Math.sin(a0) * hw], [u + Math.cos(a1) * hw, hw + Math.sin(a1) * hw]);
       }
     }
   }
 }
 
-function addDashes(builder, flat, y, color, dash = 3, gap = 6, w = 0.18) {
+/** A polygon draped over the ground: clipped into 4 m cells so it follows the slopes. */
+function drapePolygon(builder, ring, off, color, uvScale) {
+  let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
+  const poly = [];
+  for (let i = 0; i < ring.length; i += 2) { poly.push([ring[i], ring[i + 1]]); minx = Math.min(minx, ring[i]); maxx = Math.max(maxx, ring[i]); miny = Math.min(miny, ring[i + 1]); maxy = Math.max(maxy, ring[i + 1]); }
+  const C = 4;
+  for (let cy = Math.floor(miny / C) * C; cy < maxy; cy += C) {
+    for (let cx = Math.floor(minx / C) * C; cx < maxx; cx += C) {
+      let part = poly;
+      for (const [ax, ay, keep] of [[0, cx, (p) => p[0] >= cx], [0, cx + C, (p) => p[0] <= cx + C], [1, cy, (p) => p[1] >= cy], [1, cy + C, (p) => p[1] <= cy + C]]) {
+        const out = [];
+        for (let i = 0; i < part.length; i++) {
+          const P = part[i], Q = part[(i + 1) % part.length];
+          const pin = keep(P), qin = keep(Q);
+          if (pin) out.push(P);
+          if (pin !== qin) { const t = (ay - P[ax]) / (Q[ax] - P[ax]); out.push([P[0] + (Q[0] - P[0]) * t, P[1] + (Q[1] - P[1]) * t]); }
+        }
+        part = out;
+        if (part.length < 3) break;
+      }
+      if (part.length < 3) continue;
+      const v2 = part.map((p) => new THREE.Vector2(p[0], p[1]));
+      let faces;
+      try { faces = THREE.ShapeUtils.triangulateShape(v2, []); } catch (e) { continue; }
+      for (const [i, j, k] of faces) {
+        const A = v2[i], B = v2[j], Cc = v2[k];
+        builder.tri([A.x, G(A.x, A.y) + off, -A.y], [B.x, G(B.x, B.y) + off, -B.y], [Cc.x, G(Cc.x, Cc.y) + off, -Cc.y], UP, color,
+          [A.x * uvScale, A.y * uvScale], [B.x * uvScale, B.y * uvScale], [Cc.x * uvScale, Cc.y * uvScale]);
+      }
+    }
+  }
+}
+
+function addDashes(builder, flat, y, color, dash = 3, gap = 6, w = 0.18, hf = G) {
   let carry = 0;
   for (let i = 0; i < flat.length / 2 - 1; i++) {
     const ax = flat[2 * i], ay = flat[2 * i + 1], bx = flat[2 * i + 2], by = flat[2 * i + 3];
@@ -175,7 +221,7 @@ function addDashes(builder, flat, y, color, dash = 3, gap = 6, w = 0.18) {
     let t = carry;
     while (t < len) {
       const t1 = Math.min(len, t + dash);
-      addRibbon(builder, [ax + ux * t, ay + uy * t, ax + ux * t1, ay + uy * t1], w, y, color, false);
+      addRibbon(builder, [ax + ux * t, ay + uy * t, ax + ux * t1, ay + uy * t1], w, y, color, false, hf);
       t += dash + gap;
     }
     carry = t - len;
@@ -209,7 +255,7 @@ function makeTrees(positions, shadows) {
     const scale = 0.75 + hash(seed) * 0.6;
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), hash(seed + 1) * Math.PI * 2);
     s.set(scale, scale * (0.85 + hash(seed + 2) * 0.35), scale);
-    p.set(x, LAYER_Y.grass, -y);
+    p.set(x, G(x, y) - 0.1, -y);
     m.compose(p, q, s);
     trunks.setMatrixAt(i, m);
     if (kind === 'pine') {
@@ -245,6 +291,20 @@ export class World {
     this.roadGrid = new Grid(this.bounds, 24);
     this.areaGrid = new Grid(this.bounds, 48);
     this.walkPaths = [];
+    // real ground; the railroad rises onto an embankment over the Free Expression Tunnel
+    this.terrain = new Terrain(data.terrain);
+    const tPath = data.roads.find((r) => r.n === 'Free Expression Tunnel');
+    const rails = data.roads.filter((r) => r.k === 'rail');
+    if (tPath && rails.length) {
+      const site = tunnelSite(tPath, rails);
+      site.floor = this.terrain.raw(site.x, site.y);
+      this.terrain.embank(site.rail, site, site.floor, TUNNEL.top + 0.45);
+      this.terrain.tunnelBox = { x: site.x, y: site.y, ux: site.ux, uy: site.uy, halfL: TUNNEL.L / 2, halfW: TUNNEL.half, floor: site.floor };
+      this.tunnelSite = site;
+    }
+    this.ground = (x, y) => this.terrain.ground(x, y);
+    this.roadGround = (x, y) => this.terrain.natural(x, y);
+    G = this.ground;
     this.group = new THREE.Group();
     scene.add(this.group);
     this.textures = makeAtlas();
@@ -275,33 +335,32 @@ export class World {
 
   buildGround() {
     const [x0, y0, x1, y1] = this.bounds;
-    const pad = 600;
-    const geo = new THREE.PlaneGeometry(x1 - x0 + pad * 2, y1 - y0 + pad * 2);
-    geo.rotateX(-Math.PI / 2);
-    const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0x92b765 }));
-    mesh.position.set((x0 + x1) / 2, LAYER_Y.ground, -(y0 + y1) / 2);
-    mesh.receiveShadow = true;
-    this.group.add(mesh);
+    const rect = { x0: x0 - 100, y0: y0 - 100, w: x1 - x0 + 200, h: y1 - y0 + 200 };
+    const mat = groundMaterial(groundTexture(this.data, rect), rect);
+    if (this.terrain.flat) {
+      const geo = new THREE.PlaneGeometry(rect.w + 1200, rect.h + 1200).rotateX(-Math.PI / 2);
+      const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0x6f9e48 }));
+      mesh.position.set((x0 + x1) / 2, 0, -(y0 + y1) / 2);
+      mesh.receiveShadow = true;
+      this.group.add(mesh);
+      return;
+    }
+    this.group.add(this.terrain.mesh(mat, rect));
   }
 
   buildAreas() {
-    const chunks = new Chunks(), plazas = new Chunks();
-    const col = new THREE.Color();
+    // Grass, woods, fields and water are painted into the ground texture; brick plazas
+    // (such as the Brickyard) are draped over the terrain as their own paved surface.
+    const plazas = new Chunks();
+    const white = new THREE.Color(0xffffff);
     for (const a of this.data.areas) {
-      const color = AREA_COLOR[a.k] ?? AREA_COLOR.grass;
-      col.set(color);
-      const y = LAYER_Y[a.k] ?? LAYER_Y.grass;
       const c = a.p;
-      const brick = a.k === 'plaza';
-      const b = (brick ? plazas : chunks).get(c[0], c[1]);
-      if (brick) col.set(0xffffff);
-      try { addPolygon(b, a.p, a.holes, y, col, brick ? 0.7 : 0); } catch (e) { /* skip degenerate */ }
+      if (a.k === 'plaza') drapePolygon(plazas.get(c[0], c[1]), a.p, LAYER_Y.plaza, white, 0.7);
       let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
       for (let i = 0; i < c.length; i += 2) { minx = Math.min(minx, c[i]); maxx = Math.max(maxx, c[i]); miny = Math.min(miny, c[i + 1]); maxy = Math.max(maxy, c[i + 1]); }
       a.box = [minx, miny, maxx, maxy];
       this.areaGrid.addBox(minx, miny, maxx, maxy, a);
     }
-    this.addChunks(chunks, this.flatMaterial(-1), { name: 'areas' });
     const herring = new THREE.MeshLambertMaterial({ vertexColors: true, map: herringboneTexture(), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     this.addChunks(plazas, herring, { name: 'plazas' });
   }
@@ -318,10 +377,12 @@ export class World {
       const target = isRoad ? roads : brick ? brickPaths : paths;
       if (brick) col.set(0xffffff);
       const b = target.get(r.p[0], r.p[1]);
-      addRibbon(b, r.p, r.w, LAYER_Y[k] ?? LAYER_Y.road, col, true);
-      if (k === 'road' && r.w >= 5) addRibbon(paths.get(r.p[0], r.p[1]), r.p, r.w + 0.8, LAYER_Y.road - 0.012, CURB, true); // curb edge
-      if (k === 'road' && r.w >= 9) addDashes(marks.get(r.p[0], r.p[1]), r.p, LAYER_Y.marking, r.w >= 11 ? yellow : white);
-      if (k === 'rail') addDashes(marks.get(r.p[0], r.p[1]), r.p, LAYER_Y.marking, new THREE.Color(0x3b2f26), 0.25, 0.45, 2.4);
+      // rails ride the embankment; streets keep the natural grade; paths follow the walkable ground
+      const hf = k === 'rail' ? (x, y) => this.terrain.raw(x, y) : k === 'road' ? (x, y) => this.terrain.natural(x, y) : G;
+      addRibbon(b, r.p, r.w, LAYER_Y[k] ?? LAYER_Y.road, col, true, hf);
+      if (k === 'road' && r.w >= 5) addRibbon(paths.get(r.p[0], r.p[1]), r.p, r.w + 0.8, LAYER_Y.curb, CURB, true, hf); // curb edge
+      if (k === 'road' && r.w >= 9) addDashes(marks.get(r.p[0], r.p[1]), r.p, LAYER_Y.marking, r.w >= 11 ? yellow : white, 3, 6, 0.18, hf);
+      if (k === 'rail') addDashes(marks.get(r.p[0], r.p[1]), r.p, LAYER_Y.marking, new THREE.Color(0x3b2f26), 0.25, 0.45, 2.4, hf);
       let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
       for (let i = 0; i < r.p.length; i += 2) { minx = Math.min(minx, r.p[i]); maxx = Math.max(maxx, r.p[i]); miny = Math.min(miny, r.p[i + 1]); maxy = Math.max(maxy, r.p[i + 1]); }
       this.roadGrid.addBox(minx - r.w, miny - r.w, maxx + r.w, maxy + r.w, r);
@@ -348,24 +409,36 @@ export class World {
       cx /= p.length / 2; cy /= p.length / 2;
       const b = { ...bd, box: [minx, miny, maxx, maxy], cx, cy, idx };
       applyKnownFacts(b);
+      // ground: floors are measured from the average ground under the footprint; walls reach
+      // down to the lowest corner so nothing floats on a slope
+      let gSum = 0, gMin = Infinity;
+      for (let i = 0; i < p.length; i += 2) { const gz = this.ground(p[i], p[i + 1]); gSum += gz; gMin = Math.min(gMin, gz); }
+      b.g0 = gSum / (p.length / 2);
+      b.gMin = gMin;
+      b.top = b.g0 + b.h;
       this.buildings.push(b);
       this.buildingGrid.addBox(minx, miny, maxx, maxy, b);
       for (let i = 0; i < p.length; i += 2) {
         const j = (i + 2) % p.length;
-        const e = { ax: p[i], ay: p[i + 1], bx: p[j], by: p[j + 1], h: b.h, b };
+        const e = { ax: p[i], ay: p[i + 1], bx: p[j], by: p[j + 1], h: b.top, b };
         this.edgeGrid.addBox(Math.min(e.ax, e.bx), Math.min(e.ay, e.by), Math.max(e.ax, e.bx), Math.max(e.ay, e.by), e);
       }
-      if (/^memorial bell ?tower$/i.test(bd.n)) { this.belltowerFootprint = p; b.h = 38; return; }
+      if (/^memorial bell ?tower$/i.test(bd.n)) { this.belltowerFootprint = p; this.belltowerGround = gMin; b.h = 38; b.top = b.g0 + 38; return; }
       b.area = Math.abs(ringArea(p));
       b.family = familyOf(b, idx);
       if (b.area > 40 && b.h > 2.6 && b.family !== 'plain') b.door = chooseDoor(b, (x, y) => this.distToWalk(x, y));
+      if (b.door) { b.door.g = this.ground(b.door.x, b.door.y); b.doorBase = this.ground(b.door.ex, b.door.ey) - b.g0; }
       // brick and siding vary a little from building to building
       col.setRGB(1, 1, 1).offsetHSL((hash(idx) - 0.5) * 0.03, 0, (hash(idx + 9) - 0.5) * 0.14);
-      try { addDetailedBuilding(chunks.get(cx, cy), b, LAYER_Y.ground, col, idx); } catch (e) { /* skip degenerate */ }
+      const builder = chunks.get(cx, cy);
+      builder.yOff = b.g0;
+      try { addDetailedBuilding(builder, b, gMin - 0.6 - b.g0, col, idx); } catch (e) { /* skip degenerate */ }
+      builder.yOff = 0;
     });
     this.addChunks(chunks, this.buildingMaterial, { cast: true, receive: true, name: 'buildings' });
     if (this.belltowerFootprint) {
       this.belltower = makeBelltower(this.belltowerFootprint);
+      this.belltower.position.y = this.belltowerGround;
       this.group.add(this.belltower);
     }
     this.buildTunnel();
@@ -374,13 +447,15 @@ export class World {
 
   /** The Free Expression Tunnel: a real walk-through tunnel under the railroad embankment. */
   buildTunnel() {
-    const path = this.data.roads.find((r) => r.n === 'Free Expression Tunnel');
-    if (!path) return;
-    const rails = this.data.roads.filter((r) => r.k === 'rail');
-    const t = makeTunnel(path, rails);
+    if (!this.tunnelSite) return;
+    const t = makeTunnel(this.tunnelSite);
+    t.group.position.y = this.tunnelSite.floor;
     this.tunnel = t;
     this.group.add(t.group);
-    for (const e of t.edges) this.edgeGrid.addBox(Math.min(e.ax, e.bx), Math.min(e.ay, e.by), Math.max(e.ax, e.bx), Math.max(e.ay, e.by), e);
+    for (const e of t.edges) {
+      e.h += this.tunnelSite.floor;
+      this.edgeGrid.addBox(Math.min(e.ax, e.bx), Math.min(e.ay, e.by), Math.max(e.ax, e.bx), Math.max(e.ay, e.by), e);
+    }
   }
 
   /** Black lamp posts with lantern heads every ~26 m along the footpaths; lit at night. */
@@ -400,7 +475,7 @@ export class World {
           seed++;
           const side = seed % 2 ? 1 : -1, off = r.w / 2 + 0.6;
           const x = ax + ux * t - uy * off * side, y = ay + uy * t + ux * off * side;
-          if (!this.isBlocked(x, y, 1) && !this.nearRoad(x, y, 0.4)) out.push([x, y]);
+          if (!this.isBlocked(x, y, 1) && !this.nearRoad(x, y, 0.4)) out.push([x, y, this.ground(x, y)]);
         }
         acc = (acc + len) % 26;
       }
@@ -511,10 +586,11 @@ export class World {
     if (this.trees) this.trees.traverse((m) => { if (m.isMesh) m.castShadow = on; });
   }
 
+  /** Top of whatever stands at (x, y): a roof, or the ground. */
   heightAt(x, y) {
-    let h = 0;
+    let h = this.ground(x, y);
     for (const b of this.buildingGrid.query(x, y, x, y)) {
-      if (x >= b.box[0] && x <= b.box[2] && y >= b.box[1] && y <= b.box[3] && pointInRing(x, y, b.p)) h = Math.max(h, b.h);
+      if (x >= b.box[0] && x <= b.box[2] && y >= b.box[1] && y <= b.box[3] && pointInRing(x, y, b.p)) h = Math.max(h, b.top);
     }
     return h;
   }
@@ -527,7 +603,7 @@ export class World {
     beamGeo.translate(0, 0.5, 0);
     const beamMat = new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.22, depthWrite: false });
     for (const lm of this.data.landmarks) {
-      const top = Math.max(this.heightAt(lm.x, lm.y), 2) + 5;
+      const top = Math.max(this.heightAt(lm.x, lm.y), this.ground(lm.x, lm.y) + 2) + 5;
       const g = new THREE.Group();
       const d = new THREE.Mesh(diamondGeo, mat);
       d.position.y = top;

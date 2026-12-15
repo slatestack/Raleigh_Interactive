@@ -2,6 +2,25 @@
 
 Newest first. One short entry per task: what changed, why, and anything the next session must know.
 
+## 2026-12-15 — Real terrain, tunnel under the railway, sound
+
+- Terrain: `fetch_terrain.py` samples AWS Terrain Tiles (terrarium, zoom 15, USGS 3DEP; zoom 16
+  does not exist) onto an 8 m grid over the game area + 400 m, smoothed 3x3, stored in
+  campus.json as Int16 decimetres relative to the Belltower ground (123.5 m). Relief here is
+  about -43..+23 m. terrain.js draws it in 64-cell patches with a 1 px/m painted ground texture.
+- Three heights: `natural()` = DEM; `raw()` = DEM + railway embankment (raised within 40 m of the
+  rail at the tunnel, ramping back at 3 %); `ground()` = raw, but the tunnel floor inside the
+  tunnel box. Roads drape on natural (so they do not climb the berm), rails on raw, everything
+  else on ground. Buildings sit on their lowest corner with a plinth.
+- Free Expression Tunnel: now a real cut through the embankment with the tracks on top. The
+  terrain shader discards fragments inside the tunnel box (exact cut, no 8 m holes).
+- Sound (audio.js): all synthesised with Web Audio, no files. Wind, birds by day, crickets at
+  night, crowd murmur and traffic hum by nearby counts, engine for car/bus, footsteps
+  (hard on paths, soft on grass), crash thud, horn (Q), doors, an hourly bell from the Belltower
+  (quieter with distance; a game cue, not a claim about the real chime schedule). Starts on the
+  Play click (browser rule). N mutes; menu "Sound: on/low/off" is saved.
+- Cost: ~180 draw calls / ~1.0M triangles at the Belltower on medium.
+
 ## 2026-12-15 — Realism pass: real data, historic campus, signature landmarks
 
 Exact per-building appearance needs photogrammetry (the dropped Google tiles). Overture's

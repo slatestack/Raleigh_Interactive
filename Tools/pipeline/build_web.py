@@ -337,8 +337,16 @@ def main(argv=None):
         })
         print(f"[build_web] {lm['id']:<24} {src:<9} anchor ({ax:7.1f},{ay:7.1f}) spawn ({sx:7.1f},{sy:7.1f})")
 
+    terrain = None
+    tpath = os.path.join(config.RAW_DIR, "terrain.json")
+    if os.path.exists(tpath):
+        with open(tpath, encoding="utf-8") as fh:
+            terrain = json.load(fh)
+    else:
+        print("[build_web] no data/raw/terrain.json: the ground will be flat (run fetch_terrain.py)")
     out = {
         "version": 1,
+        "terrain": terrain,
         "origin": {"lat": config.ORIGIN_LAT, "lon": config.ORIGIN_LON, "name": "Memorial Belltower"},
         "bounds": [round(minx, 1), round(miny, 1), round(maxx, 1), round(maxy, 1)],
         "attribution": "Map data: Overture Maps Foundation; © OpenStreetMap contributors (ODbL)",

@@ -209,24 +209,31 @@ export function makeBelltower(footprint) {
 // ---------------------------------------------------------------------------------------------
 // Free Expression Tunnel: concrete portals and walls under the railroad embankment, painted
 // ---------------------------------------------------------------------------------------------
-export function makeTunnel(path, rails) {
-  // where the path passes under the tracks (else the middle of the path)
+/** Where the tunnel path passes under the tracks (else the middle of the path), with its axis. */
+export function tunnelSite(path, rails) {
   const p = path.p;
-  let hit = null;
+  let hit = null, rail = rails[0];
   for (let i = 0; i < p.length - 2 && !hit; i += 2) {
     for (const r of rails) {
       const q = r.p;
       for (let j = 0; j < q.length - 2; j += 2) {
         const t = segX(p[i], p[i + 1], p[i + 2], p[i + 3], q[j], q[j + 1], q[j + 2], q[j + 3]);
-        if (t) { hit = { x: t[0], y: t[1], i }; break; }
+        if (t) { hit = { x: t[0], y: t[1], i }; rail = r; break; }
       }
       if (hit) break;
     }
   }
   if (!hit) { const k = Math.floor(p.length / 4) * 2; hit = { x: (p[k] + p[k + 2]) / 2, y: (p[k + 1] + p[k + 3]) / 2, i: k }; }
   const dx = p[hit.i + 2] - p[hit.i], dy = p[hit.i + 3] - p[hit.i + 1], l = Math.hypot(dx, dy) || 1;
-  const ux = dx / l, uy = dy / l, nx = -uy, ny = ux;
-  const L = 28, half = 3.3, H = 3.7, top = 5.4;
+  return { x: hit.x, y: hit.y, ux: dx / l, uy: dy / l, rail };
+}
+
+export const TUNNEL = { L: 34, half: 3.3, H: 3.7, top: 5.4 };
+
+export function makeTunnel(site) {
+  const hit = site;
+  const ux = site.ux, uy = site.uy, nx = -uy, ny = ux;
+  const { L, half, H, top } = TUNNEL;
   const g = new THREE.Group();
   const conc = new THREE.MeshLambertMaterial({ color: 0xbdb8ae });
   const gtex = graffitiTexture();
@@ -296,7 +303,7 @@ export function makeLamps(positions) {
   const m = new THREE.Matrix4();
   for (const list of patches.values()) {
     const a = new THREE.InstancedMesh(pole, poleMat, list.length), b = new THREE.InstancedMesh(head, headMat, list.length);
-    list.forEach(([x, y], i) => { m.makeTranslation(x, -0.25, -y); a.setMatrixAt(i, m); b.setMatrixAt(i, m); });
+    list.forEach(([x, y, z = 0], i) => { m.makeTranslation(x, z - 0.25, -y); a.setMatrixAt(i, m); b.setMatrixAt(i, m); });
     a.castShadow = true;
     a.computeBoundingSphere(); b.computeBoundingSphere();
     group.add(a, b);

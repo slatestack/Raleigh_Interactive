@@ -111,9 +111,9 @@ export function addDetailedBuilding(builder, b, base, tint, idx) {
     const k = Math.max(1, Math.round(len / F.w));
     const wall = (y0, y1, tile, v0, v1) => quad([a.x, y0, -a.y], [c.x, y0, -c.y], [c.x, y1, -c.y], [a.x, y1, -a.y], normal, plain ? F.plain : tile, plain ? len / 4 : k, v0, v1);
     if (short) {
-      wall(base, h, F.ground, 0, 1);
+      wall(base, h, F.ground, base / Math.max(h, 1), 1);
     } else {
-      wall(base, GROUND, F.ground, 0, 1);
+      wall(base, GROUND, F.ground, base / GROUND, 1); // windows keep their size; the band runs below ground on slopes
       const top = gable ? h : h - CORNICE;
       if (top > GROUND + 0.2) wall(GROUND, top, F.upper, 0, (top - GROUND) / floorH);
       if (!gable) quad([a.x, h - CORNICE, -a.y], [c.x, h - CORNICE, -c.y], [c.x, h, -c.y], [a.x, h, -a.y], normal, TILE.trim, Math.max(1, len / 4), 0, 0.25, new THREE.Color(0xf2eee6));
@@ -125,22 +125,24 @@ export function addDetailedBuilding(builder, b, base, tint, idx) {
     for (let i = 0; i < n; i++) ledge(builder, pts[i], pts[(i + 1) % n], 0.32, h - 0.42, h + 0.06, CORNICE_COL, true);
   }
   if (h > 3 && b.family !== 'house') {
-    for (let i = 0; i < n; i++) ledge(builder, pts[i], pts[(i + 1) % n], 0.09, base, base + 0.75, BASE_COL, false);
+    // stone base: shows as exposed foundation on the downhill side of sloping sites
+    for (let i = 0; i < n; i++) ledge(builder, pts[i], pts[(i + 1) % n], 0.09, base, Math.max(base + 0.75, 0.6), BASE_COL, false);
   }
 
   // entrance with a canopy and a step
   if (b.door) {
     const d = b.door;
     const tx = -d.ny, ty = d.nx; // along the wall
-    const w = 2.7, dh = Math.min(3.2, h - 0.3), off = 0.05;
+    const db = b.doorBase ?? base; // the ground in front of the entrance
+    const w = 2.7, dh = Math.min(3.2, h - db - 0.3), off = 0.05;
     const p = (s, y, o = off) => [d.ex + tx * s + d.nx * o, y, -(d.ey + ty * s + d.ny * o)];
     const nrm = [d.nx, 0, -d.ny];
-    quad(p(-w / 2, base), p(w / 2, base), p(w / 2, base + dh), p(-w / 2, base + dh), nrm, TILE.door, 1, 0, 1, new THREE.Color(0xffffff));
-    if (h > 3.8) box(builder, d, tx, ty, 0, base + dh + 0.05, 3.6, 0.22, 1.5, TILE.trim, new THREE.Color(0xe9e4da));
-    box(builder, d, tx, ty, 0, base - 0.02, 3.8, 0.16, 1.9, TILE.trim, new THREE.Color(0xcdc7bb));
+    quad(p(-w / 2, db), p(w / 2, db), p(w / 2, db + dh), p(-w / 2, db + dh), nrm, TILE.door, 1, 0, 1, new THREE.Color(0xffffff));
+    if (h - db > 3.8) box(builder, d, tx, ty, 0, db + dh + 0.05, 3.6, 0.22, 1.5, TILE.trim, new THREE.Color(0xe9e4da));
+    box(builder, d, tx, ty, 0, db - 0.3, 3.8, 0.42, 1.9, TILE.trim, new THREE.Color(0xcdc7bb));
   }
 
-  if (b.verandah && b.door) addVerandah(builder, b, base);
+  if (b.verandah && b.door) addVerandah(builder, b, b.doorBase ?? base);
 
   // roof
   if (gable) addGableRoof(builder, pts, h, F, col);

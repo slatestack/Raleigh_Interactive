@@ -7,6 +7,7 @@ import { Network } from './network.js';
 import { PlayerCar, Traffic, yawOf } from './traffic.js';
 import { Interior, kindOfBuilding } from './interior.js';
 import { HUD } from './hud.js';
+import { Sound } from './audio.js';
 import { formatClock, raleighNow, raleighToUTC, sunPosition } from './solar.js';
 
 const ORIGIN = { lat: 35.78629, lon: -78.66378 };
@@ -89,6 +90,10 @@ async function start() {
   let bus = null;
   let lastLook = 0;
   const hud = new HUD(document.body, data, world);
+  const sound = new Sound();
+  let volume = Number(store.get('volume', 0.8));
+  if (!Number.isFinite(volume)) volume = 0.8;
+  sound.volume = volume;
   scene.fog.far = Q.far;
 
   // ---- start position: last saved spot, else the Belltower -------------------------
@@ -123,6 +128,7 @@ async function start() {
     playing = true;
     startScreen.hidden = true;
     pauseHint.hidden = true;
+    sound.start(); // browsers allow audio only after a click
     lockPointer();
   }
   $('play').addEventListener('click', play);
@@ -196,6 +202,7 @@ async function start() {
     player.pitch = -0.55; player.camDist = Math.max(player.camDist, 8);
     camera.fov = 52; camera.updateProjectionMatrix(); // less lean on the walls when looking down
     hud.setInterior(inside);
+    sound.door();
     hud.toast(`${b.n || 'Building'}: E on the red mat to leave`);
   }
   function exitBuilding(announce = true) {
@@ -206,6 +213,7 @@ async function start() {
     player.world = world;
     scene.add(player.model);
     hud.setInterior(null);
+    sound.door();
     const d = b.door;
     const heading = (Math.atan2(d.nx, d.ny) * 180) / Math.PI; // facing away from the building
     player.teleport(d.x + d.nx * 0.8, d.y + d.ny * 0.8, (heading + 360) % 360);
@@ -274,6 +282,8 @@ async function start() {
       case 'KeyM': toggleMap(); break;
       case 'KeyF': if (mode !== 'foot' || inside) break; hud.toast(player.toggleFly() ? 'Fly mode: Space up, C down, Shift fast. F to land.' : 'Walking'); break;
       case 'AltLeft': case 'KeyX': player.walkToggle = !player.walkToggle; hud.toast(player.walkToggle ? 'Walk' : 'Jog'); e.preventDefault(); break;
+      case 'KeyQ': if (mode === 'drive') sound.horn(); break;
+      case 'KeyN': setVolume(volume > 0 ? 0 : (store.get('volumeOn', 0.8) || 0.8)); hud.toast(volume > 0 ? 'Sound on' : 'Sound off'); break;
       case 'KeyT': game.hours = (game.hours + 1) % 24; hud.toast(`Time: ${formatClock(game.hours)}`); break;
       case 'KeyH': $('help').hidden = !$('help').hidden; break;
       case 'KeyB': beams = !beams; world.setBeamsVisible(beams); hud.toast(beams ? 'Landmark beams on' : 'Landmark beams off'); break;
@@ -328,6 +338,15 @@ async function start() {
     hud.toast(`Graphics: ${qualityName}`);
   });
   tSel.addEventListener('change', () => { game.timeScale = Number(tSel.value); store.set('timeScale', game.timeScale); });
+  const vSel = $('volume');
+  function setVolume(v) {
+    volume = v; store.set('volume', v); if (v > 0) store.set('volumeOn', v);
+    sound.setVolume(v);
+    vSel.value = String(v);
+    if (vSel.value !== String(v)) vSel.value = '0.8';
+  }
+  vSel.value = String(volume); if (vSel.value !== String(volume)) vSel.value = '0.8';
+  vSel.addEventListener('change', () => { setVolume(Number(vSel.value)); if (playing) sound.start(); });
   $('reset-pos').addEventListener('click', () => { travel(belltower); });
 
   window.addEventListener('resize', () => {
@@ -339,7 +358,8 @@ async function start() {
 
   // ---- loop ------------------------------------------------------------------------------------------------
   const clock = new THREE.Clock();
-  let sunTimer = 0, saveTimer = 0, fpsAcc = 0, fpsN = 0;
+  let sunTimer = 0, saveTimer = 0, fpsAcc = 0, fpsN = 0, soundTimer = 0, thudUntil = 0, lastStep = 0, lastHour = null;
+  const mix = { day: 1, night: 0, indoors: false, crowd: 0, trafficNear: 0, engine: null };
   const focus = new THREE.Vector3();
   function frame() {
     const rawDt = clock.getDelta();
@@ -348,7 +368,10 @@ async function start() {
     const active = playing && !hud.mapOpen && !hud.plaqueOpen;
     let speed = 0;
     if (mode === 'drive') {
-      car.update(dt, active ? input : {}, traffic.cars.concat(traffic.buses));
+      const before = Math.abs(car.v);
+      if (car.update(dt, active ? input : {}, traffic.cars.concat(traffic.buses)) && before > 3 && t > thudUntil) {
+        sound.thud(Math.min(1, before / 15)); thudUntil = t + 0.6;
+      }
       followVehicle(car, dt, 9, 0);
       speed = Math.abs(car.v);
     } else if (mode === 'bus') {
@@ -356,6 +379,12 @@ async function start() {
       speed = bus.v;
     } else {
       player.update(dt, active ? input : {});
+      // a footstep each time a foot lands (twice per stride cycle)
+      const stepN = Math.floor(player.phase / Math.PI);
+      if (stepN !== lastStep && player.onGround && !player.fly && (player.speed || 0) > 0.6) {
+        sound.step(inside || world.nearRoad(player.mapX, player.mapY, 0.3) ? 'hard' : 'soft', Math.min(1, player.speed / 5));
+      }
+      lastStep = stepN;
     }
     hud.setSpeed(mode === 'foot' ? null : speed);
     game.hours += (dt * game.timeScale) / 3600;
@@ -376,6 +405,30 @@ async function start() {
     if (mode === 'foot' && !inside) obstacles.push({ x: player.mapX, y: player.mapY, r: 0.5 });
     if (car.placed) obstacles.push({ x: car.x, y: car.y, r: 2.4 });
     traffic.update(dt, obstacles, sky.night);
+    // ---- sound mix
+    soundTimer -= dt;
+    if (soundTimer <= 0) {
+      soundTimer = 0.2;
+      let near = 0, crowd = 0;
+      if (!inside) {
+        for (const v of traffic.cars.concat(traffic.buses)) {
+          const d = Math.hypot(v.x - player.mapX, v.y - player.mapY);
+          if (d < 80) near += (1 - d / 80) ** 2;
+        }
+        for (const w of campus.walkers()) if (Math.hypot(w.x - player.mapX, w.y - player.mapY) < 40) crowd++;
+      } else crowd = inside.people?.length ?? 0;
+      mix.trafficNear = Math.min(1, near);
+      mix.crowd = Math.min(1, crowd / 10);
+    }
+    mix.day = 1 - sky.night; mix.night = sky.night; mix.indoors = !!inside;
+    mix.engine = mode === 'drive' ? { speed: Math.abs(car.v), throttle: active && (input.forward || input.back) ? 1 : 0, bus: false }
+      : mode === 'bus' ? { speed: bus.v, throttle: 0, bus: true } : null;
+    sound.update(dt, mix);
+    const hourNow = Math.floor(game.hours);
+    if (hourNow !== lastHour) {
+      if (lastHour !== null && game.timeScale > 0) sound.chime(hourNow % 12 || 12, inside ? 400 : Math.hypot(belltower.x - player.mapX, belltower.y - player.mapY));
+      lastHour = hourNow;
+    }
     car.model.userData.lights.visible = sky.night > 0.3;
     hud.dynamic = traffic.buses.map((b) => ({ x: b.x, y: b.y, color: '#ffb000', size: 5 }));
     if (car.placed) hud.dynamic.push({ x: car.x, y: car.y, color: '#ffffff', size: 4 });
@@ -395,7 +448,7 @@ async function start() {
   }
   /** Camera follows a vehicle; it swings in behind unless you looked around in the last 1.5 s. */
   function followVehicle(v, dt, dist, lift) {
-    player.pos.set(v.x, lift, -v.y);
+    player.pos.set(v.x, world.ground(v.x, v.y) + lift, -v.y);
     player.model.position.copy(player.pos);
     if (performance.now() - lastLook > 1500) {
       const want = yawOf(v.dx, v.dy);
@@ -415,7 +468,7 @@ async function start() {
   startScreen.hidden = false;
   $('stats').textContent = `${data.buildings.length.toLocaleString()} buildings · ${data.roads.length.toLocaleString()} streets and paths · ${world.treeCount.toLocaleString()} trees`;
   window.__wolf = { player, world, game, hud, renderer, scene, camera, THREE, travel, play, TUNING, campus, traffic, car, walkNet, driveNet, busNet,
-    get mode() { return mode; }, get inside() { return inside; }, interact, enterBuilding, exitBuilding }; // handy for debugging in the console
+    get mode() { return mode; }, get inside() { return inside; }, sound, interact, enterBuilding, exitBuilding }; // handy for debugging in the console
   frame();
 }
 

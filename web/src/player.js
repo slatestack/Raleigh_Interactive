@@ -36,7 +36,7 @@ export class Player {
 
   /** Put the player at map metres (x east, y north) facing a compass heading. */
   teleport(x, y, headingDeg = 0) {
-    this.pos.set(x, 0, -y);
+    this.pos.set(x, this.groundAt(x, y), -y);
     this.vel.set(0, 0, 0);
     const yaw = (-headingDeg * Math.PI) / 180;
     this.facing = yaw; this.yaw = yaw;
@@ -44,6 +44,9 @@ export class Player {
     this.resolveCollisions(true);
     this.camReady = false;
   }
+
+  /** Ground height under (x, north): the terrain outdoors, the floor (0) inside buildings. */
+  groundAt(x, y) { return this.world.ground ? this.world.ground(x, y) : 0; }
 
   get mapX() { return this.pos.x; }
   get mapY() { return -this.pos.z; }
@@ -80,7 +83,7 @@ export class Player {
       const target = new THREE.Vector3(dx * speed, up * speed * 0.6, dz * speed);
       this.vel.lerp(target, 1 - Math.exp(-6 * dt));
       this.pos.addScaledVector(this.vel, dt);
-      this.pos.y = Math.max(0, this.pos.y);
+      this.pos.y = Math.max(this.groundAt(this.mapX, this.mapY), this.pos.y);
       if (this.pos.y < 120) this.resolveCollisions(false);
       if (len > 0) this.facing = turnToward(this.facing, Math.atan2(-dx, -dz), TUNING.turnRate * dt);
       animatePerson(this.parts, this.phase, 0, true);
@@ -102,7 +105,10 @@ export class Player {
         this.resolveCollisions(false);
       }
       this.pos.y += this.vel.y * dt;
-      if (this.pos.y <= 0) { this.pos.y = 0; this.vel.y = 0; this.onGround = true; }
+      const g = this.groundAt(this.mapX, this.mapY);
+      // land, and stay glued to the ground walking downhill instead of hopping off each slope
+      if (this.pos.y <= g || (this.onGround && this.vel.y <= 0 && this.pos.y - g < 0.7)) { this.pos.y = g; this.vel.y = 0; this.onGround = true; }
+      else this.onGround = false;
       const hs = Math.hypot(this.vel.x, this.vel.z);
       if (len > 0) this.facing = turnToward(this.facing, Math.atan2(-dx, -dz), TUNING.turnRate * dt);
       this.phase += dt * (3 + hs * 1.6);
@@ -139,7 +145,7 @@ export class Player {
     // Ended up inside a footprint (spawn, or a very thin corner): step out to the nearest wall.
     const seen = this.world.buildingGrid.query(px, py, px, py);
     for (const b of seen) {
-      if (b.h <= this.pos.y + 0.3 || !pointInRing(px, py, b.p)) continue;
+      if ((b.top ?? b.h) <= this.pos.y + 0.3 || !pointInRing(px, py, b.p)) continue;
       let best = null, bestD = Infinity;
       for (let i = 0; i < b.p.length; i += 2) {
         const j = (i + 2) % b.p.length;
@@ -177,7 +183,7 @@ export class Player {
     // the look-at point follows smoothly (no jitter from footsteps); rotation stays direct
     this.camTarget.lerp(target, 1 - Math.exp(-18 * dt));
     const desired = this.camTarget.clone().addScaledVector(dir, this.camCur);
-    desired.y = Math.max(desired.y, 0.4);
+    desired.y = Math.max(desired.y, this.groundAt(desired.x, -desired.z) + 0.5); // never inside a hill
     this.camPos.copy(desired);
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camTarget);

@@ -408,6 +408,7 @@ export class Interior {
     return `${this.building.n || label}${room && room !== label ? ` · ${room}` : ''}`;
   }
   isBlocked() { return false; }
+  ground() { return 0; }
 
   /** Floor plan for the minimap, in the same {canvas, x0, y1, scale} form as the campus map. */
   makePlan() {

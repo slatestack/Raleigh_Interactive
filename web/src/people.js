@@ -211,7 +211,7 @@ export class Campus {
         for (const m of Object.values(M)) m.setMatrixAt(p.i, this.zero);
         continue;
       }
-      this.base.compose(this.v.set(p.x, -0.02, -p.y), this.q.setFromAxisAngle(UPV, p.yaw), this.sc.setScalar(p.scale));
+      this.base.compose(this.v.set(p.x, this.world.ground(p.x, p.y) - 0.02, -p.y), this.q.setFromAxisAngle(UPV, p.yaw), this.sc.setScalar(p.scale));
       M.torso.setMatrixAt(p.i, this.base);
       M.head.setMatrixAt(p.i, this.base);
       M.hair.setMatrixAt(p.i, this.base);

@@ -10,6 +10,7 @@ import sys
 
 import build_web
 import fetch_overture
+import fetch_terrain
 
 
 def main(argv=None) -> int:
@@ -17,6 +18,7 @@ def main(argv=None) -> int:
     ap.add_argument("--refresh", action="store_true")
     a = ap.parse_args(argv)
     rc = fetch_overture.main(["--force"] if a.refresh else [])
+    rc = rc or fetch_terrain.main([])
     return rc or build_web.main([])
 
 

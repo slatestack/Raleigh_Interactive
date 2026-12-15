@@ -189,6 +189,7 @@ export class Traffic {
       }
     }
     this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.p = new THREE.Vector3(); this.one = new THREE.Vector3(1, 1, 1);
+    this.e = new THREE.Euler();
   }
 
   /** obstacles: [{x, y}] (player, player car, walkers) that traffic must not hit. */
@@ -219,17 +220,26 @@ export class Traffic {
       if (c.isBus) c.stopIn -= dist;
     }
     this.cars.forEach((c, i) => {
-      this.q.setFromAxisAngle(UP, yawOf(c.dx, c.dy));
-      this.m.compose(this.p.set(c.x, -0.02, -c.y), this.q, this.one);
+      const [gz, pitch] = this.slope(c.x, c.y, c.dx, c.dy, 1.6);
+      this.q.setFromEuler(this.e.set(pitch, yawOf(c.dx, c.dy), 0, 'YXZ'));
+      this.m.compose(this.p.set(c.x, gz, -c.y), this.q, this.one);
       for (const k of ['body', 'cabin', 'wheels', 'lights']) this.inst[k].setMatrixAt(i, this.m);
     });
     for (const k of ['body', 'cabin', 'wheels', 'lights']) this.inst[k].instanceMatrix.needsUpdate = true;
     this.inst.lights.visible = night > 0.3;
     for (const b of this.buses) {
-      b.model.position.set(b.x, -0.02, -b.y);
-      b.model.rotation.y = yawOf(b.dx, b.dy);
+      const [gz, pitch] = this.slope(b.x, b.y, b.dx, b.dy, 4);
+      b.model.position.set(b.x, gz, -b.y);
+      b.model.rotation.set(pitch, yawOf(b.dx, b.dy), 0, 'YXZ');
       b.model.userData.lights.visible = night > 0.3;
     }
+  }
+
+  /** Ground height under a vehicle and its nose-up pitch from the ground ahead and behind. */
+  slope(x, y, dx, dy, half) {
+    const g = this.world.roadGround; // streets keep their natural grade beside the rail bank
+    const ahead = g(x + dx * half, y + dy * half), behind = g(x - dx * half, y - dy * half);
+    return [(ahead + behind) / 2 - 0.02, Math.atan2(ahead - behind, 2 * half)];
   }
 
   nearestBus(x, y, maxD) {
@@ -322,7 +332,9 @@ export class PlayerCar {
     return hit;
   }
   sync() {
-    this.model.position.set(this.x, -0.02, -this.y);
-    this.model.rotation.y = yawOf(this.dx, this.dy);
+    const g = this.world.ground;
+    const ahead = g(this.x + this.dx * 1.6, this.y + this.dy * 1.6), behind = g(this.x - this.dx * 1.6, this.y - this.dy * 1.6);
+    this.model.position.set(this.x, (ahead + behind) / 2 - 0.02, -this.y);
+    this.model.rotation.set(Math.atan2(ahead - behind, 3.2), yawOf(this.dx, this.dy), 0, 'YXZ');
   }
 }
