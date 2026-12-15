@@ -2,6 +2,27 @@
 
 Newest first. One short entry per task: what changed, why, and anything the next session must know.
 
+## 2026-12-15 — Realism pass: real data, historic campus, signature landmarks
+
+Exact per-building appearance needs photogrammetry (the dropped Google tiles). Overture's
+open data for this area is thin: heights 1,208/2,134, floors 112, facade material 15, roof
+shape 8, building parts 16. So realism comes from three layers:
+- Real attributes where present: floor count -> window rows (when it fits the height), facade
+  material -> family, roof shape -> gabled/hipped roof, `hd` marks real heights.
+- Style rule: brick buildings <= 20 m within 330 m of the Court of North Carolina use the
+  historic family (white 6-over-6 sash windows with keystones, arched ground-floor windows,
+  slate hipped roof built by insetting the footprint). A rule, not per-building data.
+- Known facts (buildings.js applyKnownFacts), from NC State sources: Belltower ~115 ft of Mount
+  Airy granite, Romanesque/Gothic (rebuilt in details.js with buttresses, pointed belfry
+  openings, crenellations and pinnacles; lit red at night); D. H. Hill eleven-story bookstack
+  tower (1972) -> 11 floors, slit-window brick; 1911 Building Victorian with a broad Doric
+  verandah of cream brick columns; Holladay Hall (1889) red brick. Sources: Wikipedia
+  "North Carolina State University Memorial Belltower", facilities.ofa.ncsu.edu (1911 Building,
+  Holladay Hall, D. H. Hill), Wikipedia "Free Expression Tunnel".
+- Free Expression Tunnel: walk-through tunnel under the railroad with procedural student paint.
+- Brick footways and herringbone plazas (Brickyard); 2.8k black lamp posts with lantern heads,
+  lit at night. Atlas grew to 5x5 tiles (historic sash, arched sash, slate, slit brick).
+
 ## 2026-12-14 — Polish pass ("less wonky, less blocky")
 
 - figure.js: rounded people (capsule body and limbs, sphere head, hair cap, shoes, backpack),

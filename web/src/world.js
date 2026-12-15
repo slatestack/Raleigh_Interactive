@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { makeAtlas, useAtlas } from './textures.js';
-import { addDetailedBuilding, chooseDoor, familyOf } from './buildings.js';
+import { addDetailedBuilding, applyKnownFacts, chooseDoor, familyOf } from './buildings.js';
+import { brickPaverTexture, herringboneTexture, makeBelltower, makeLamps, makeTunnel } from './details.js';
 
 const CHUNK = 256;            // metres per draw chunk (lets the GPU skip what is off screen)
 const GRID = 16;              // metres per collision/lookup cell
@@ -119,7 +120,7 @@ export class Grid {
 // ---------------------------------------------------------------------------------
 const UP = [0, 1, 0];
 
-function addPolygon(builder, outer, holes, y, color) {
+function addPolygon(builder, outer, holes, y, color, uvScale = 0) {
   let contour = ringPoints(outer);
   if (area2(contour) < 0) contour = contour.reverse();
   const holePts = (holes || []).map((h) => { let p = ringPoints(h); if (area2(p) > 0) p = p.reverse(); return p; });
@@ -127,13 +128,17 @@ function addPolygon(builder, outer, holes, y, color) {
   const all = contour.concat(...holePts);
   for (const [i, j, k] of faces) {
     const a = all[i], b = all[j], c = all[k];
-    builder.tri([a.x, y, -a.y], [b.x, y, -b.y], [c.x, y, -c.y], UP, color);
+    if (uvScale) builder.tri([a.x, y, -a.y], [b.x, y, -b.y], [c.x, y, -c.y], UP, color, [a.x * uvScale, a.y * uvScale], [b.x * uvScale, b.y * uvScale], [c.x * uvScale, c.y * uvScale]);
+    else builder.tri([a.x, y, -a.y], [b.x, y, -b.y], [c.x, y, -c.y], UP, color);
   }
 }
 
 function addRibbon(builder, flat, width, y, color, roundJoints) {
   const hw = width / 2;
   const n = flat.length / 2;
+  let along = 0;
+  const alongAt = [0];
+  for (let i = 0; i < n - 1; i++) { along += Math.hypot(flat[2 * i + 2] - flat[2 * i], flat[2 * i + 3] - flat[2 * i + 1]); alongAt.push(along); }
   for (let i = 0; i < n - 1; i++) {
     const ax = flat[2 * i], ay = flat[2 * i + 1], bx = flat[2 * i + 2], by = flat[2 * i + 3];
     const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy);
@@ -141,8 +146,9 @@ function addRibbon(builder, flat, width, y, color, roundJoints) {
     const ox = (-dy / len) * hw, oy = (dx / len) * hw;
     const p1 = [ax + ox, y, -(ay + oy)], p2 = [ax - ox, y, -(ay - oy)];
     const p3 = [bx - ox, y, -(by - oy)], p4 = [bx + ox, y, -(by + oy)];
-    builder.tri(p1, p2, p3, UP, color);
-    builder.tri(p1, p3, p4, UP, color);
+    const u0 = alongAt[i], u1 = alongAt[i + 1];
+    builder.tri(p1, p2, p3, UP, color, [u0, width], [u0, 0], [u1, 0]);
+    builder.tri(p1, p3, p4, UP, color, [u0, width], [u1, 0], [u1, width]);
   }
   if (roundJoints) {
     const seg = width > 6 ? 10 : 6;
@@ -150,8 +156,10 @@ function addRibbon(builder, flat, width, y, color, roundJoints) {
       const cx = flat[2 * i], cy = flat[2 * i + 1];
       for (let s = 0; s < seg; s++) {
         const a0 = (s / seg) * Math.PI * 2, a1 = ((s + 1) / seg) * Math.PI * 2;
+        const u = alongAt[i];
         builder.tri([cx, y, -cy], [cx + Math.cos(a0) * hw, y, -(cy + Math.sin(a0) * hw)],
-          [cx + Math.cos(a1) * hw, y, -(cy + Math.sin(a1) * hw)], UP, color);
+          [cx + Math.cos(a1) * hw, y, -(cy + Math.sin(a1) * hw)], UP, color,
+          [u, hw], [u + Math.cos(a0) * hw, hw + Math.sin(a0) * hw], [u + Math.cos(a1) * hw, hw + Math.sin(a1) * hw]);
       }
     }
   }
@@ -172,57 +180,6 @@ function addDashes(builder, flat, y, color, dash = 3, gap = 6, w = 0.18) {
     }
     carry = t - len;
   }
-}
-
-// ---------------------------------------------------------------------------------
-// The Memorial Belltower: a low-poly stand-in at its real footprint.
-// ---------------------------------------------------------------------------------
-function makeBelltower(footprint) {
-  const pts = ringPoints(footprint);
-  let cx = 0, cy = 0;
-  for (const p of pts) { cx += p.x; cy += p.y; }
-  cx /= pts.length; cy /= pts.length;
-  let best = 0, angle = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const a = pts[i], b = pts[(i + 1) % pts.length];
-    const l = a.distanceTo(b);
-    if (l > best) { best = l; angle = Math.atan2(b.y - a.y, b.x - a.x); }
-  }
-  const stone = new THREE.MeshLambertMaterial({ color: 0xcfc8bb });
-  const trim = new THREE.MeshLambertMaterial({ color: 0xb9b0a1 });
-  const dark = new THREE.MeshLambertMaterial({ color: 0x2b2d33 });
-  const glowMat = new THREE.MeshBasicMaterial({ color: 0xcc0000 });
-  const g = new THREE.Group();
-  const box = (w, h, d, y, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.y = y + h / 2; m.castShadow = m.receiveShadow = true; g.add(m); return m; };
-  box(13, 1.2, 13, -0.3, trim);
-  box(10.5, 2.5, 10.5, 0.9, stone);
-  box(8.4, 22, 8.4, 3.4, stone);
-  box(9.2, 0.8, 9.2, 25.4, trim);
-  box(8.6, 6.4, 8.6, 26.2, stone);
-  // belfry openings on all four sides
-  for (let s = 0; s < 4; s++) {
-    for (const off of [-2, 2]) {
-      const o = new THREE.Mesh(new THREE.BoxGeometry(2.2, 4.4, 0.3), dark);
-      const r = (s * Math.PI) / 2;
-      o.position.set(Math.cos(r) * 4.32 + Math.sin(r) * off, 27.4 + 2.2, Math.sin(r) * 4.32 - Math.cos(r) * off);
-      o.rotation.y = -r + Math.PI / 2;
-      g.add(o);
-    }
-  }
-  box(9.4, 0.8, 9.4, 32.6, trim);
-  const spire = new THREE.Mesh(new THREE.ConeGeometry(6.2, 7.5, 4, 1), stone);
-  spire.rotation.y = Math.PI / 4;
-  spire.position.y = 33.4 + 3.75;
-  spire.castShadow = true;
-  g.add(spire);
-  // crown light: shines red at night, like after a Wolfpack win
-  const crown = new THREE.Mesh(new THREE.BoxGeometry(8.0, 0.35, 8.0), glowMat);
-  crown.position.y = 33.45;
-  g.add(crown);
-  g.position.set(cx, 0, -cy);
-  g.rotation.y = angle;
-  g.userData.crown = crown;
-  return g;
 }
 
 // ---------------------------------------------------------------------------------
@@ -328,32 +285,38 @@ export class World {
   }
 
   buildAreas() {
-    const chunks = new Chunks();
+    const chunks = new Chunks(), plazas = new Chunks();
     const col = new THREE.Color();
     for (const a of this.data.areas) {
       const color = AREA_COLOR[a.k] ?? AREA_COLOR.grass;
       col.set(color);
       const y = LAYER_Y[a.k] ?? LAYER_Y.grass;
       const c = a.p;
-      const b = chunks.get(c[0], c[1]);
-      try { addPolygon(b, a.p, a.holes, y, col); } catch (e) { /* skip degenerate */ }
+      const brick = a.k === 'plaza';
+      const b = (brick ? plazas : chunks).get(c[0], c[1]);
+      if (brick) col.set(0xffffff);
+      try { addPolygon(b, a.p, a.holes, y, col, brick ? 0.7 : 0); } catch (e) { /* skip degenerate */ }
       let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
       for (let i = 0; i < c.length; i += 2) { minx = Math.min(minx, c[i]); maxx = Math.max(maxx, c[i]); miny = Math.min(miny, c[i + 1]); maxy = Math.max(maxy, c[i + 1]); }
       a.box = [minx, miny, maxx, maxy];
       this.areaGrid.addBox(minx, miny, maxx, maxy, a);
     }
     this.addChunks(chunks, this.flatMaterial(-1), { name: 'areas' });
+    const herring = new THREE.MeshLambertMaterial({ vertexColors: true, map: herringboneTexture(), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    this.addChunks(plazas, herring, { name: 'plazas' });
   }
 
   buildRoads() {
-    const paths = new Chunks(), roads = new Chunks(), marks = new Chunks();
+    const paths = new Chunks(), roads = new Chunks(), marks = new Chunks(), brickPaths = new Chunks();
     const col = new THREE.Color();
     const white = new THREE.Color(0xf2efe6), yellow = new THREE.Color(0xe8c24a);
     for (const r of this.data.roads) {
       const k = r.k;
       col.set(ROAD_COLOR[k] ?? ROAD_COLOR.road);
       const isRoad = k === 'road' || k === 'rail';
-      const target = isRoad ? roads : paths;
+      const brick = k === 'path' && (r.c === 'footway' || r.c === 'pedestrian');
+      const target = isRoad ? roads : brick ? brickPaths : paths;
+      if (brick) col.set(0xffffff);
       const b = target.get(r.p[0], r.p[1]);
       addRibbon(b, r.p, r.w, LAYER_Y[k] ?? LAYER_Y.road, col, true);
       if (k === 'road' && r.w >= 5) addRibbon(paths.get(r.p[0], r.p[1]), r.p, r.w + 0.8, LAYER_Y.road - 0.012, CURB, true); // curb edge
@@ -365,6 +328,8 @@ export class World {
       if (k === 'path' && r.p.length >= 6) this.walkPaths.push(r);
     }
     this.addChunks(paths, this.flatMaterial(-2), { name: 'paths' });
+    const bricks = new THREE.MeshLambertMaterial({ vertexColors: true, map: brickPaverTexture(), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    this.addChunks(brickPaths, bricks, { name: 'brick paths' });
     this.addChunks(roads, this.flatMaterial(-3), { name: 'roads' });
     this.addChunks(marks, this.flatMaterial(-4), { name: 'markings' });
   }
@@ -382,11 +347,12 @@ export class World {
       }
       cx /= p.length / 2; cy /= p.length / 2;
       const b = { ...bd, box: [minx, miny, maxx, maxy], cx, cy, idx };
+      applyKnownFacts(b);
       this.buildings.push(b);
       this.buildingGrid.addBox(minx, miny, maxx, maxy, b);
       for (let i = 0; i < p.length; i += 2) {
         const j = (i + 2) % p.length;
-        const e = { ax: p[i], ay: p[i + 1], bx: p[j], by: p[j + 1], h: bd.h, b };
+        const e = { ax: p[i], ay: p[i + 1], bx: p[j], by: p[j + 1], h: b.h, b };
         this.edgeGrid.addBox(Math.min(e.ax, e.bx), Math.min(e.ay, e.by), Math.max(e.ax, e.bx), Math.max(e.ay, e.by), e);
       }
       if (/^memorial bell ?tower$/i.test(bd.n)) { this.belltowerFootprint = p; b.h = 38; return; }
@@ -402,6 +368,46 @@ export class World {
       this.belltower = makeBelltower(this.belltowerFootprint);
       this.group.add(this.belltower);
     }
+    this.buildTunnel();
+    this.buildLamps();
+  }
+
+  /** The Free Expression Tunnel: a real walk-through tunnel under the railroad embankment. */
+  buildTunnel() {
+    const path = this.data.roads.find((r) => r.n === 'Free Expression Tunnel');
+    if (!path) return;
+    const rails = this.data.roads.filter((r) => r.k === 'rail');
+    const t = makeTunnel(path, rails);
+    this.tunnel = t;
+    this.group.add(t.group);
+    for (const e of t.edges) this.edgeGrid.addBox(Math.min(e.ax, e.bx), Math.min(e.ay, e.by), Math.max(e.ax, e.bx), Math.max(e.ay, e.by), e);
+  }
+
+  /** Black lamp posts with lantern heads every ~26 m along the footpaths; lit at night. */
+  buildLamps() {
+    const out = [];
+    let seed = 7;
+    for (const r of this.data.roads) {
+      if (r.k !== 'path' || r.c !== 'footway') continue;
+      const p = r.p;
+      let acc = 13;
+      for (let i = 0; i < p.length - 2; i += 2) {
+        const ax = p[i], ay = p[i + 1], bx = p[i + 2], by = p[i + 3];
+        const len = Math.hypot(bx - ax, by - ay);
+        if (len < 0.1) continue;
+        const ux = (bx - ax) / len, uy = (by - ay) / len;
+        for (let t = 26 - acc; t < len; t += 26) {
+          seed++;
+          const side = seed % 2 ? 1 : -1, off = r.w / 2 + 0.6;
+          const x = ax + ux * t - uy * off * side, y = ay + uy * t + ux * off * side;
+          if (!this.isBlocked(x, y, 1) && !this.nearRoad(x, y, 0.4)) out.push([x, y]);
+        }
+        acc = (acc + len) % 26;
+      }
+    }
+    this.lampCount = Math.min(out.length, 3000);
+    this.lamps = makeLamps(out.slice(0, this.lampCount));
+    this.group.add(this.lamps);
   }
 
   /** Distance to the nearest footpath or road centreline (searches 60 m). */
@@ -563,7 +569,9 @@ export class World {
 
   update(t, night, px = 1e9, py = 1e9) {
     this.buildingMaterial.emissiveIntensity = night * 0.85;
-    if (this.belltower) this.belltower.userData.crown.visible = night > 0.3;
+    if (this.belltower) for (const m of this.belltower.userData.nightGlow) m.visible = night > 0.3;
+    if (this.lamps) this.lamps.userData.headMat.emissiveIntensity = night * 1.6;
+    if (this.tunnel) this.tunnel.light.intensity = 3 + night * 6;
     for (const m of this.markers) {
       const { diamond, top, lm } = m.userData;
       m.visible = Math.hypot(lm.x - px, lm.y - py) > 40;

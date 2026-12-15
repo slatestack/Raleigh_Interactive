@@ -8,9 +8,11 @@ export const TILE = {
   stuccoUpper: 4, shopGround: 5, deck: 6, trim: 7,
   gravel: 8, shingle: 9, door: 10, glassUpper: 11,
   glassGround: 12, panelUpper: 13, panelGround: 14, brickPlain: 15,
+  historicUpper: 16, historicGround: 17, slate: 18, slitBrick: 19,
 };
-export const TILE_W = { brick: 3.2, siding: 3.0, stucco: 3.4, shop: 6.0, deck: 6.0, glass: 3.0, panel: 4.0 };
-const N = 4, S = 256;
+export const TILE_W = { brick: 3.2, siding: 3.0, stucco: 3.4, shop: 6.0, deck: 6.0, glass: 3.0, panel: 4.0, historic: 2.8, slit: 2.4 };
+export const N = 5; // atlas is N x N tiles
+const S = 256;
 
 /** Atlas origin (u, v) of a tile, in 0..1 texture space (v from the bottom). */
 export function tileOrigin(t) { return [(t % N) / N, 1 - (Math.floor(t / N) + 1) / N]; }
@@ -146,6 +148,47 @@ export function makeAtlas() {
     for (let i = 0; i < S; i += 64) g.fillRect(x + i + 4, y + top + 4, 56, h - 8);
   }
 
+  // historic North Campus: tall white 6-over-6 sash windows under stone keystone lintels
+  const sash = (t, x, y, w, h, arched) => {
+    const [cx, cy] = cell(t);
+    x += cx; y += cy;
+    b.fillStyle = '#e6dccb';                                          // stone surround
+    if (arched) { b.beginPath(); b.arc(x + w / 2, y + w / 2, w / 2 + 9, Math.PI, 0); b.lineTo(x + w + 9, y + h + 4); b.lineTo(x - 9, y + h + 4); b.closePath(); b.fill(); }
+    else { b.fillRect(x - 10, y - 16, w + 20, 14); b.fillStyle = '#d9cdb8'; b.fillRect(x + w / 2 - 8, y - 18, 16, 18); }
+    b.fillStyle = '#e6dccb'; b.fillRect(x - 8, y + h, w + 16, 9);   // sill
+    b.fillStyle = 'rgba(0,0,0,0.3)'; b.fillRect(x - 8, y + h + 9, w + 16, 3);
+    b.fillStyle = '#fbf8f2';
+    if (arched) { b.beginPath(); b.arc(x + w / 2, y + w / 2, w / 2, Math.PI, 0); b.lineTo(x + w, y + h); b.lineTo(x, y + h); b.closePath(); b.fill(); }
+    else b.fillRect(x, y, w, h);
+    const gx = x + 5, gy = y + 5, gw = w - 10, gh = h - 10;
+    const grad = b.createLinearGradient(gx, gy, gx + gw, gy + gh);
+    grad.addColorStop(0, '#6b8ca3'); grad.addColorStop(0.5, '#2f4558'); grad.addColorStop(1, '#1e2c39');
+    b.fillStyle = grad;
+    if (arched) { b.beginPath(); b.arc(x + w / 2, y + w / 2, w / 2 - 5, Math.PI, 0); b.lineTo(gx + gw, gy + gh); b.lineTo(gx, gy + gh); b.closePath(); b.fill(); }
+    else b.fillRect(gx, gy, gw, gh);
+    b.fillStyle = '#fbf8f2';                                          // muntins: 3 x 2 panes per sash
+    b.fillRect(x, y + h / 2 - 3, w, 6);
+    for (const f of [1 / 3, 2 / 3]) b.fillRect(x + w * f - 2, y + (arched ? w / 2 : 0), 4, h - (arched ? w / 2 : 0));
+    for (const f of [1 / 4, 3 / 4]) b.fillRect(x, y + h * f - 2, w, 4);
+    g.fillStyle = '#ffd9a0';
+    if (arched) { g.beginPath(); g.arc(x + w / 2, y + w / 2, w / 2 - 5, Math.PI, 0); g.lineTo(gx + gw, gy + gh); g.lineTo(gx, gy + gh); g.closePath(); g.fill(); }
+    else g.fillRect(gx, gy, gw, gh);
+    g.fillStyle = '#000'; g.fillRect(x, y + h / 2 - 3, w, 6);
+  };
+  for (const t of [TILE.historicUpper, TILE.historicGround, TILE.slitBrick]) { const [x, y] = cell(t); bricks(x, y, x + S, y + S, [150, 58, 40]); }
+  sash(TILE.historicUpper, 84, 40, 88, 170, false);
+  { const [x, y] = cell(TILE.historicGround); b.fillStyle = '#d8d0c2'; b.fillRect(x, y + S - 34, S, 34); }
+  sash(TILE.historicGround, 80, 34, 96, 176, true);
+  // slate roof: overlapping blue-grey courses
+  { const [x, y] = cell(TILE.slate); b.fillStyle = '#3d4450'; b.fillRect(x, y, S, S); for (let yy = 0, r = 0; yy < S; yy += 14, r++) for (let xx = -(r % 2) * 13; xx < S; xx += 26) { const k = 0.85 + R() * 0.25; b.fillStyle = `rgb(${70 * k | 0},${78 * k | 0},${90 * k | 0})`; b.fillRect(x + xx + 1, y + yy, 24, 13); } }
+  // brick with narrow slit windows (library bookstack tower)
+  for (const sx of [64, 160]) {
+    const [x, y] = cell(TILE.slitBrick);
+    b.fillStyle = '#e2dacb'; b.fillRect(x + sx - 4, y + 24, 30, 6); b.fillRect(x + sx - 4, y + 222, 30, 6);
+    b.fillStyle = '#26323d'; b.fillRect(x + sx, y + 30, 22, 192);
+    g.fillStyle = '#f5d39a'; g.fillRect(x + sx, y + 30, 22, 192);
+  }
+
   const tex = (c) => {
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
@@ -167,10 +210,10 @@ export function useAtlas(material) {
       .replace('#include <common>', '#include <common>\nattribute vec2 tile;\nvarying vec2 vTile;')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvTile = tile;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vTile;\nvec2 atlasUv(vec2 uv){ return vTile + (fract(uv) * 0.94 + 0.03) * 0.25; }')
+      .replace('#include <common>', `#include <common>\nvarying vec2 vTile;\nvec2 atlasUv(vec2 uv){ return vTile + (fract(uv) * 0.94 + 0.03) * ${(1 / N).toFixed(6)}; }`)
       .replace('#include <map_fragment>', `
         vec2 aUv = atlasUv(vMapUv);
-        vec2 gx = dFdx(vMapUv) * 0.235, gy = dFdy(vMapUv) * 0.235;
+        vec2 gx = dFdx(vMapUv) * ${(0.94 / N).toFixed(6)}, gy = dFdy(vMapUv) * ${(0.94 / N).toFixed(6)};
         diffuseColor *= textureGrad(map, aUv, gx, gy);`)
       .replace('#include <emissivemap_fragment>', `
         totalEmissiveRadiance *= textureGrad(emissiveMap, aUv, gx, gy).rgb;`);

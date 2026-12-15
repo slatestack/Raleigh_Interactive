@@ -33,7 +33,12 @@ import config
 BUCKET = "https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com"
 DEFAULT_RELEASE = "2026-11-18.0"
 TYPES = {
-    "building": ("buildings", ["id", "geometry", "names", "height", "num_floors", "class", "subtype", "roof_color", "facade_color"]),
+    "building": ("buildings", ["id", "geometry", "names", "height", "num_floors", "min_height", "min_floor", "class", "subtype",
+                               "has_parts", "facade_color", "facade_material", "roof_material", "roof_shape", "roof_height",
+                               "roof_direction", "roof_orientation", "roof_color"]),
+    "building_part": ("buildings", ["id", "geometry", "names", "building_id", "height", "num_floors", "min_height", "min_floor",
+                                    "facade_color", "facade_material", "roof_material", "roof_shape", "roof_height",
+                                    "roof_direction", "roof_orientation", "roof_color"]),
     "segment": ("transportation", ["id", "geometry", "names", "subtype", "class", "subclass"]),
     "land_use": ("base", ["id", "geometry", "names", "subtype", "class"]),
     "land_cover": ("base", ["id", "geometry", "subtype"]),

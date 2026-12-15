@@ -188,6 +188,16 @@ def main(argv=None):
             cls = (props.get("class") or "").lower()
             if cls:
                 item["c"] = cls
+            # real-world attributes, where the map has them
+            if props.get("height") or props.get("num_floors"):
+                item["hd"] = 1                       # height comes from data, not a guess
+            if props.get("num_floors"):
+                item["f"] = int(props["num_floors"])
+            for key, short in (("facade_material", "fm"), ("roof_shape", "rs"), ("roof_material", "rm")):
+                if props.get(key):
+                    item[short] = str(props[key]).lower()
+            if props.get("roof_height"):
+                item["rh"] = round(float(props["roof_height"]), 1)
             buildings.append(item)
             footprints.append((poly, name))
     # tallest last so the label lookup prefers... (order does not matter for rendering)

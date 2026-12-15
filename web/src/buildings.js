@@ -16,13 +16,37 @@ export const FAMILY = {
   shop: { ground: TILE.shopGround, upper: TILE.stuccoUpper, plain: TILE.stuccoUpper, w: TILE_W.shop, tint: 0xffffff, roof: TILE.gravel },
   deck: { ground: TILE.deck, upper: TILE.deck, plain: TILE.trim, w: TILE_W.deck, tint: 0xffffff, roof: TILE.gravel, floor: 3.0 },
   plain: { ground: TILE.trim, upper: TILE.trim, plain: TILE.trim, w: 4, tint: 0xd8d4cc, roof: TILE.gravel },
+  historic: { ground: TILE.historicGround, upper: TILE.historicUpper, plain: TILE.brickPlain, w: TILE_W.historic, tint: 0xffffff, roof: TILE.slate },
+  tower: { ground: TILE.brickGround, upper: TILE.slitBrick, plain: TILE.brickPlain, w: TILE_W.slit, tint: 0xf0e0d8, roof: TILE.gravel },
 };
+
+// The historic core of North Campus (around the Court of North Carolina, Holladay Hall and the
+// 1911 Building): older red-brick halls with white sash windows and slate hipped roofs.
+const HISTORIC = { x: -190, y: -20, r: 330 };
+
+/** Facts about specific buildings, from NC State sources, that the map data lacks or gets wrong. */
+export function applyKnownFacts(b) {
+  // D. H. Hill Jr. Library: an eleven-story bookstack tower (dedicated 1972).
+  if (/^d\. h\. hill/i.test(b.n || '') && b.f === 6) { b.f = 11; b.h = 33; b.family = 'tower'; b.hd = 1; }
+  // 1911 Building: Victorian, with a broad Doric verandah of cream-coloured brick columns.
+  if (b.n === '1911 Building') { b.family = 'historic'; b.verandah = true; b.f = 3; b.h = Math.max(b.h, 12); }
+  // Holladay Hall (1889): red brick, Classical/Romanesque; the campus's oldest building.
+  if (b.n === 'Holladay Hall') b.family = 'historic';
+}
 
 function hash(n) { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); }
 
 export function familyOf(b, idx) {
   const r = hash(idx * 3.7);
+  if (b.family) return b.family;
   if (b.s === 'concrete') return 'deck';
+  // real facade material from the map, where tagged
+  if (b.fm === 'glass') return 'glass';
+  if (b.fm === 'concrete' || b.fm === 'stone') return 'panel';
+  if (b.fm === 'wood' || b.fm === 'plaster' && b.s === 'house') return 'house';
+  const inCore = Math.hypot(b.cx - HISTORIC.x, b.cy - HISTORIC.y) < HISTORIC.r;
+  if (inCore && b.s === 'brick' && b.h <= 20 && b.area < 4500 && !/library|union|engineering|lab/i.test(b.n || '')) return 'historic';
+  if (b.fm === 'brick') return 'brick';
   if (b.s === 'house') return 'house';
   if (b.s === 'shop') return 'shop';
   if (b.s === 'roof') return 'plain';
@@ -66,8 +90,12 @@ export function addDetailedBuilding(builder, b, base, tint, idx) {
   const h = b.h;
   const col = new THREE.Color(F.tint).multiply(tint);
   const n = pts.length;
-  const gable = b.family === 'house' && n <= 6 && b.area < 360 && h < 12;
-  const floorH = F.floor || FLOOR;
+  const simple = n <= 6 && b.area < 400 && h < 14;
+  const gable = (b.family === 'house' && simple) || (b.rs === 'gabled' && simple);
+  const hip = !gable && (b.family === 'historic' || b.rs === 'hipped' || b.rs === 'gabled' || b.rs === 'pyramidal');
+  // real floor count -> window rows (ignored when it cannot fit the height)
+  let floorH = F.floor || FLOOR;
+  if (b.f >= 2 && b.f * 2.6 <= h + 1) floorH = Math.min(4.8, Math.max(2.8, (h - GROUND - CORNICE) / (b.f - 1)));
   const quad = (A, B, C, D, normal, tile, u1, v0, v1, color = col) => {
     const t = tileOrigin(tile);
     builder.tri(A, B, C, normal, color, [0, v0], [u1, v0], [u1, v1], t);
@@ -112,8 +140,11 @@ export function addDetailedBuilding(builder, b, base, tint, idx) {
     box(builder, d, tx, ty, 0, base - 0.02, 3.8, 0.16, 1.9, TILE.trim, new THREE.Color(0xcdc7bb));
   }
 
+  if (b.verandah && b.door) addVerandah(builder, b, base);
+
   // roof
   if (gable) addGableRoof(builder, pts, h, F, col);
+  else if (hip && addHipRoof(builder, pts, h, b.rh)) { /* slate hipped roof */ }
   else {
     const faces = THREE.ShapeUtils.triangulateShape(pts, []);
     const roofCol = new THREE.Color(0xffffff).multiplyScalar(0.92 + hash(idx) * 0.1);
@@ -138,6 +169,78 @@ export function addDetailedBuilding(builder, b, base, tint, idx) {
 }
 
 const CORNICE_COL = new THREE.Color(0xf0ebe1), BASE_COL = new THREE.Color(0xc9c2b4);
+
+/** Shrink a CCW ring inward by d (mitred). Returns null if it folds over itself. */
+function insetRing(pts, d) {
+  const n = pts.length, out = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n];
+    const e1x = p1.x - p0.x, e1y = p1.y - p0.y, l1 = Math.hypot(e1x, e1y) || 1;
+    const e2x = p2.x - p1.x, e2y = p2.y - p1.y, l2 = Math.hypot(e2x, e2y) || 1;
+    const n1x = -e1y / l1, n1y = e1x / l1, n2x = -e2y / l2, n2y = e2x / l2; // inward (left) normals
+    let mx = n1x + n2x, my = n1y + n2y;
+    const ml = Math.hypot(mx, my);
+    if (ml < 1e-6) { mx = n1x; my = n1y; } else { mx /= ml; my /= ml; }
+    const dot = Math.max(0.3, mx * n1x + my * n1y);
+    out.push(new THREE.Vector2(p1.x + (mx * d) / dot, p1.y + (my * d) / dot));
+  }
+  let a0 = 0, a1 = 0;
+  for (let i = 0, j = n - 1; i < n; j = i++) { a0 += pts[j].x * pts[i].y - pts[i].x * pts[j].y; a1 += out[j].x * out[i].y - out[i].x * out[j].y; }
+  if (a1 <= 0.08 * a0) return null;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    if ((pts[j].x - pts[i].x) * (out[j].x - out[i].x) + (pts[j].y - pts[i].y) * (out[j].y - out[i].y) <= 0) return null;
+  }
+  return out;
+}
+
+/** Hipped roof (with a flat deck where the slopes meet) over any simple footprint, in slate. */
+function addHipRoof(builder, pts, h, realRise) {
+  let minSide = Infinity;
+  for (let i = 0; i < pts.length; i++) minSide = Math.min(minSide, Math.max(4, pts[i].distanceTo(pts[(i + 1) % pts.length])));
+  let rise = realRise || Math.min(4.8, Math.max(2.2, minSide * 0.28));
+  let inner = null;
+  for (const f of [1.1, 0.75, 0.5]) { inner = insetRing(pts, rise * f); if (inner) { rise *= Math.min(1, f + 0.1); break; } }
+  if (!inner) return false;
+  const t = tileOrigin(TILE.slate);
+  const col = new THREE.Color(0xffffff);
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i], b = pts[(i + 1) % n], c = inner[(i + 1) % n], d = inner[i];
+    const A = [a.x, h, -a.y], B = [b.x, h, -b.y], C = [c.x, h + rise, -c.y], D = [d.x, h + rise, -d.y];
+    const ux = B[0] - A[0], uy = 0, uz = B[2] - A[2];
+    const vx = D[0] - A[0], vy = D[1] - A[1], vz = D[2] - A[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    nx /= nl; ny /= nl; nz /= nl;
+    if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
+    const len = a.distanceTo(b) / 3, slope = Math.hypot(rise, a.distanceTo(d)) / 3;
+    builder.tri(A, B, C, [nx, ny, nz], col, [0, 0], [len, 0], [len, slope], t);
+    builder.tri(A, C, D, [nx, ny, nz], col, [0, 0], [len, slope], [0, slope], t);
+  }
+  const faces = THREE.ShapeUtils.triangulateShape(inner, []);
+  for (const [i, j, k] of faces) {
+    const A = inner[i], B = inner[j], C = inner[k];
+    builder.tri([A.x, h + rise, -A.y], [B.x, h + rise, -B.y], [C.x, h + rise, -C.y], UP, col, [A.x / 3, A.y / 3], [B.x / 3, B.y / 3], [C.x / 3, C.y / 3], t);
+  }
+  return true;
+}
+
+/** The 1911 Building's broad verandah: cream brick columns carrying a porch roof along the front. */
+function addVerandah(builder, b, base) {
+  const d = b.door, tx = -d.ny, ty = d.nx;
+  const pts = ccw(b.p);
+  const a = pts[d.edge], c = pts[(d.edge + 1) % pts.length];
+  const half = Math.min(a.distanceTo(c) / 2 - 1.5, 30);
+  const depth = 3.4, top = 4.3;
+  const cream = new THREE.Color(0xe9dcc0), trim = new THREE.Color(0xf4efe4), floor = new THREE.Color(0xc9c2b4);
+  box(builder, d, tx, ty, 0, base, half * 2 + 1.2, 0.4, depth + 0.4, TILE.trim, floor);            // porch floor
+  box(builder, d, tx, ty, 0, base + top, half * 2 + 1.2, 0.35, depth + 0.6, TILE.trim, trim);      // porch roof
+  for (let s = -half; s <= half + 0.01; s += 3.0) {
+    const col = { ex: d.ex + tx * s + d.nx * (depth - 0.4), ey: d.ey + ty * s + d.ny * (depth - 0.4), nx: d.nx, ny: d.ny };
+    box(builder, col, tx, ty, 0, base + 0.4, 0.55, top - 0.4, 0.55, TILE.trim, cream);
+  }
+}
 
 /** A band standing `off` metres proud of the wall from y0 to y1 (front, top, optional underside). */
 function ledge(builder, a, c, off, y0, y1, color, soffit) {
