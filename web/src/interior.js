@@ -5,8 +5,10 @@
 // Local coordinates: x across (metres), y "north" into the building; the entrance is at the
 // middle of the south wall.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Grid } from './world.js';
 import { makePerson } from './player.js';
+import { seatedFigureGeometry } from './figure.js';
 import { makeCarModel } from './traffic.js';
 
 const WALL_H = 3.3, T = 0.2;
@@ -27,6 +29,57 @@ export function kindOfBuilding(b) {
 }
 
 const ROOM_NAMES = { class: 'Classroom', home: 'Bedroom', house: 'Room', office: 'Office' };
+
+/** How many floors you can visit (from the floor count or the height). */
+export function floorsOf(b, kind) {
+  if (!['class', 'office', 'home', 'library'].includes(kind)) return 1;
+  const n = b.f || Math.round((b.h || 8) / 3.8);
+  return Math.max(1, Math.min(6, n));
+}
+
+// Lecture slides: generic introductory topics, picked by what the building is named for.
+const SLIDES = {
+  eng: [['Statics', 'Lecture 9: Trusses and frames', ['Method of joints', 'Method of sections', 'Zero-force members']],
+    ['Circuits I', 'Lecture 6: Thevenin equivalents', ['Open-circuit voltage', 'Short-circuit current', 'Maximum power transfer']],
+    ['Data Structures', 'Lecture 14: Hash tables', ['Hash functions', 'Collisions: chaining vs probing', 'Load factor and resizing']],
+    ['Thermodynamics', 'Lecture 11: The second law', ['Entropy', 'Carnot efficiency', 'Heat engines and refrigerators']]],
+  sci: [['General Chemistry', 'Lecture 8: Chemical bonding', ['Ionic vs covalent', 'Lewis structures', 'VSEPR shapes']],
+    ['Physics I', 'Lecture 12: Momentum', ['Impulse = change in momentum', 'Conservation in collisions', 'Centre of mass']],
+    ['Calculus I', 'Lecture 5: Limits and continuity', ['One-sided limits', 'The squeeze theorem', 'Intermediate value theorem']],
+    ['Biology', 'Lecture 10: Cell respiration', ['Glycolysis', 'Krebs cycle', 'Electron transport chain']]],
+  design: [['Design Studio', 'Week 7: Form and space', ['Figure and ground', 'Scale and proportion', 'Studio critique Friday']],
+    ['Textile Science', 'Lecture 4: Fibres and yarns', ['Natural vs synthetic fibres', 'Yarn twist', 'Woven vs knit structures']]],
+  gen: [['Economics', 'Lecture 3: Supply and demand', ['Shifts vs movements', 'Equilibrium price', 'Elasticity']],
+    ['Psychology', 'Lecture 6: Memory', ['Encoding, storage, retrieval', 'Working memory', 'The forgetting curve']],
+    ['Statistics', 'Lecture 9: Confidence intervals', ['Sampling distributions', 'Margin of error', 'Interpreting 95%']],
+    ['History', 'Lecture 12: The Industrial Revolution', ['Textiles and steam', 'Railroads', 'Cities and labour']]],
+};
+function slideSet(name) {
+  if (/engineer|fitts|daniels|mann|riddick|broughton|burlington|monteith|eb[1-3]/i.test(name)) return SLIDES.eng;
+  if (/textile|design|brooks|leazar|kamphoefner/i.test(name)) return SLIDES.design;
+  if (/withers|dabney|cox|jordan|polk|gardner|williams|partners|science|chem|physic|bio/i.test(name)) return SLIDES.sci;
+  return SLIDES.gen;
+}
+function slideTexture([course, title, bullets]) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f7f5f0'; g.fillRect(0, 0, 512, 256);
+  g.fillStyle = '#cc0000'; g.fillRect(0, 0, 512, 46);
+  g.fillStyle = '#ffffff'; g.font = 'bold 26px sans-serif'; g.textBaseline = 'middle'; g.fillText(course, 18, 24);
+  g.fillStyle = '#222'; g.font = 'bold 24px sans-serif'; g.fillText(title, 18, 80);
+  g.font = '21px sans-serif';
+  bullets.forEach((b, i) => { g.fillStyle = '#cc0000'; g.fillRect(26, 120 + i * 40, 8, 8); g.fillStyle = '#333'; g.fillText(b, 44, 125 + i * 40); });
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+function labelTexture(text, bg = '#1d4f2a') {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = bg; g.fillRect(0, 0, 256, 64);
+  g.fillStyle = '#fff'; g.font = 'bold 30px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 34);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
 
 class Mesher {
   constructor() { this.parts = new Map(); }
@@ -71,9 +124,13 @@ function mergeAll(geos) {
 }
 
 export class Interior {
-  constructor(building, kind, occupants, seed = 1) {
+  constructor(building, kind, occupants, seed = 1, level = 0) {
     this.building = building;
     this.kind = kind;
+    this.level = level;
+    this.floors = floorsOf(building, kind);
+    this.tiers = [];
+    this.stairs = [];
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x1c1f25);
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8478, 1.6));
@@ -100,20 +157,118 @@ export class Interior {
     this.buildingGrid = new Grid(this.bounds, 8);
 
     this.floor(-W / 2, -D / 2, W / 2, D / 2, 0xbdb5a8);
-    this.wall(-W / 2, -D / 2, W / 2, -D / 2, [[0, 2.6]], true);   // south, with the entrance
+    this.wall(-W / 2, -D / 2, W / 2, -D / 2, level === 0 ? [[0, 2.6]] : [], true);   // south, with the entrance
     this.wall(-W / 2, D / 2, W / 2, D / 2, [], true);
     this.wall(-W / 2, -D / 2, -W / 2, D / 2, [], true);
     this.wall(W / 2, -D / 2, W / 2, D / 2, [], true);
-    // doormat and the way out
-    this.mesh.box(0, -D / 2 + 0.9, 0.01, 2.4, 0.02, 1.4, 0x7a1010);
-    this.exit = { x: 0, y: -D / 2 + 0.8 };
+    // doormat and the way out (ground floor only)
+    if (level === 0) this.mesh.box(0, -D / 2 + 0.9, 0.01, 2.4, 0.02, 1.4, 0x7a1010);
+    this.exit = level === 0 ? { x: 0, y: -D / 2 + 0.8 } : { x: 1e6, y: 1e6 };
     this.spawn = { x: 0, y: -D / 2 + 2.2 };
 
     const hall = ['library', 'dining', 'gym', 'shop', 'parking'].includes(kind);
     if (hall) this.buildHall(kind); else this.buildRooms(kind);
+    if (this.floors > 1) this.buildStairs();
     this.mesh.build(this.group);
     this.seatPeople(occupants);
+    this.fillLectureHalls();
     this.plan = this.makePlan();
+  }
+
+  // ---- stairs between floors -----------------------------------------------------------
+  /** Two flights against the north wall of the lobby (or the south corners of a hall). */
+  buildStairs() {
+    const W = this.W, D = this.D;
+    let ux, dx, y0, toward; // flights rise toward +y (north) from y0
+    if (this.lobby) { ux = -this.lobby.lx + 0.95; dx = this.lobby.lx - 0.95; y0 = D / 2 - 2.8; toward = 1; }
+    else { ux = -W / 2 + 1.05; dx = W / 2 - 1.05; y0 = D / 2 - 2.8; toward = 1; }
+    void toward;
+    const M = this.mesh;
+    const flight = (x, up) => {
+      if (up) for (let i = 0; i < 8; i++) M.box(x, y0 + 0.15 + i * 0.3, 0, 1.5, 0.22 * (i + 1), 0.3, 0xa8a196);
+      else { M.box(x, y0 + 1.25, 0.004, 1.5, 0.02, 2.4, 0x23262b); for (let i = 0; i < 3; i++) M.box(x, y0 + 0.2 + i * 0.3, 0.006, 1.5, 0.02, 0.06, 0x7d776c); }
+      for (const s of [-1, 1]) {
+        M.box(x + s * 0.8, y0 + 1.25, 0, 0.06, 0.95, 2.4, 0x5a5048);           // side rails
+        M.box(x + s * 0.8, y0 + 1.25, 0.95, 0.1, 0.06, 2.45, 0x6a4a32);         // handrail
+      }
+      this.solid(x, y0 + 1.25, 1.7, 2.4);
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.35),
+        new THREE.MeshBasicMaterial({ map: labelTexture(up ? `▲ Floor ${this.level + 2}` : `▼ Floor ${this.level}`) }));
+      sign.position.set(x, 2.5, -(y0 + 2.5)); sign.rotation.y = 0;
+      sign.position.z += 0.02;
+      this.group.add(sign);
+      this.stairs.push({ x, y: y0 - 0.6, dir: up ? 1 : -1 });
+    };
+    if (this.level < this.floors - 1) flight(ux, true);
+    if (this.level > 0) flight(dx, false);
+    this.room('Stairs', Math.min(ux, dx) - 0.9, y0, Math.min(ux, dx) + 0.9, y0 + 2.5);
+  }
+  stairNear(x, y) {
+    for (const st of this.stairs) if (Math.hypot(st.x - x, st.y - y) < 1.8) return st;
+    return null;
+  }
+  /** Where you appear after taking the stairs in direction dir (+1 came up, -1 came down). */
+  arrival(dir) {
+    const want = this.stairs.find((s) => s.dir === -dir) || this.stairs[0];
+    return want ? { x: want.x, y: want.y - 0.8 } : this.spawn;
+  }
+
+  // ---- lecture halls -------------------------------------------------------------------
+  /** A tiered hall: screen and lectern at the front (corridor side, y0), rows rising to y1. */
+  lectureHall(x0, y0, x1, y1, name) {
+    const M = this.mesh, R = this.R;
+    const cx = (x0 + x1) / 2, w = x1 - x0;
+    this.floor(x0, y0, x1, y1, 0x2e3a55, 0.004);
+    // screen with a slide, and a board under it
+    const set = slideSet(this.building.n || '');
+    const slide = set[Math.floor(R() * set.length)];
+    const sw = Math.min(6.4, w - 4.5), sh = sw * 0.5;
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(sw, sh), new THREE.MeshBasicMaterial({ map: slideTexture(slide) }));
+    scr.position.set(cx + 0.6, 1.25 + sh / 2, -(y0 + 0.14)); scr.rotation.y = Math.PI;
+    this.group.add(scr);
+    M.box(cx + 0.6, y0 + 0.12, 1.15, sw + 0.2, sh + 0.2, 0.03, 0x1a1a1a);
+    // lectern and front bench
+    const lx = cx + Math.min(3.2, w / 2 - 2.2);
+    M.box(lx, y0 + 2.3, 0, 0.75, 1.15, 0.55, 0x5e3a22); this.solid(lx, y0 + 2.3, 0.75, 0.55);
+    M.box(lx, y0 + 2.3, 1.15, 0.8, 0.05, 0.6, 0x6a4a32);
+    this.table(cx - 1.5, y0 + 2.0, 2.6, 0.8, 0x6a4a32);
+    this.board = this.board || [];
+    this.board.push({ x: lx, y: y0 + 1.75, facing: 0, hall: true });
+    // tiers
+    const rowD = 0.95, rise = 0.3, yt = y0 + 3.7;
+    const rows = Math.max(1, Math.floor((y1 - 0.4 - yt) / rowD));
+    for (let r = 0; r < rows; r++) {
+      const ya = yt + r * rowD, top = (r + 1) * rise;
+      M.box(cx, (ya + y1) / 2, 0, w - 0.1, top, y1 - ya, r % 2 ? 0x3a4560 : 0x34405a);
+      M.box(cx, ya + 0.02, top - 0.02, w - 0.1, 0.04, 0.05, 0xb59a52); // step nosing
+      for (const [a, b] of [[x0 + 1.0, cx - 0.65], [cx + 0.65, x1 - 1.0]]) {
+        if (b - a < 0.6) continue;
+        M.box((a + b) / 2, ya + 0.2, top + 0.72, b - a, 0.04, 0.32, 0xb08a5a);    // writing ledge
+        M.box((a + b) / 2, ya + 0.2, top, b - a, 0.72, 0.06, 0x2a2f3a);          // ledge front panel
+        for (let x = a + 0.3; x <= b - 0.25; x += 0.62) this.chair(x, ya + 0.62, Math.PI, 0x8a1c1c, top, true);
+      }
+    }
+    this.tiers.push({ x0, x1, yt, rowD, rise, y1, rows });
+    this.room(name, x0, y0, x1, y1);
+  }
+  /** Students already seated in lecture halls (one merged mesh), around the occupants. */
+  fillLectureHalls() {
+    const R = this.R, free = this.seats.filter((s) => s.lecture && !s.taken);
+    if (!free.length) return;
+    const looks = [0xcc0000, 0xffffff, 0x2f5d8a, 0x1f1f1f, 0x6c8f3d, 0xe0a21b, 0x7a3e8e, 0x8a9199];
+    const skins = [0xf1c27d, 0xc68642, 0x8d5524, 0xffdbac, 0xe0ac69];
+    const hairs = [0x2b1d14, 0x111111, 0x5a3a22, 0xb98a4a, 0x3b2516];
+    const geos = [];
+    for (const s of free) {
+      if (R() > 0.5 || geos.length >= 150) continue; // a busy but not packed hall; capped for slower GPUs
+      const g = seatedFigureGeometry({ shirt: looks[Math.floor(R() * looks.length)], pants: 0x283044, skin: skins[Math.floor(R() * skins.length)], hair: hairs[Math.floor(R() * hairs.length)] }, 1, 'lap');
+      g.rotateY(-s.facing).translate(s.x, s.z + 0.47, -s.y);
+      geos.push(g);
+    }
+    if (!geos.length) return;
+    const m = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshLambertMaterial({ vertexColors: true }));
+    this.group.add(m);
+    this.audience = geos.length;
   }
 
   // ---- primitives ----------------------------------------------------------------------
@@ -166,12 +321,13 @@ export class Interior {
     M.box(x - Math.cos(rot) * 0.55, y - Math.sin(rot) * 0.55, 0, 0.05, 0.72, 0.55, 0x3a3a3a, rot);
     M.box(x + Math.cos(rot) * 0.55, y + Math.sin(rot) * 0.55, 0, 0.05, 0.72, 0.55, 0x3a3a3a, rot);
   }
-  chair(x, y, facing, color = 0x2f3d4f) {
+  chair(x, y, facing, color = 0x2f3d4f, z = 0, lecture = false) {
     // facing: map direction the sitter looks (radians, 0 = +y)
     const M = this.mesh, fx = Math.sin(facing), fy = Math.cos(facing);
-    M.box(x, y, 0.42, 0.46, 0.06, 0.46, color, -facing);
-    M.box(x - fx * 0.22, y - fy * 0.22, 0.45, 0.46, 0.5, 0.05, color, -facing);
-    this.seats.push({ x, y, facing });
+    M.box(x, y, z + 0.42, 0.46, 0.06, 0.46, color, -facing);
+    M.box(x - fx * 0.22, y - fy * 0.22, z + 0.45, 0.46, 0.5, 0.05, color, -facing);
+    if (z > 0) M.box(x, y, z, 0.08, 0.42, 0.08, 0x2a2a2a);
+    this.seats.push({ x, y, z, facing, lecture });
   }
   table(x, y, w, d, color = 0x9a7a55) {
     this.mesh.box(x, y, 0.72, w, 0.06, d, color);
@@ -190,21 +346,23 @@ export class Interior {
     this.floor(-W / 2, -cw / 2, W / 2, cw / 2, 0xcfc7b8, 0.002);
     if (lobbyW) {
       this.floor(-lx, -D / 2, lx, D / 2, 0xc9b9a0, 0.003);
-      this.room(kind === 'home' ? 'Lounge' : kind === 'house' ? 'Entry hall' : 'Lobby', -lx, -D / 2, lx, D / 2);
+      this.lobby = { lx };
+      this.room(this.level > 0 ? 'Landing' : kind === 'home' ? 'Lounge' : kind === 'house' ? 'Entry hall' : 'Lobby', -lx, -D / 2, lx, D / 2);
       if (kind !== 'house') {
         M.box(0, 0, 0.012, Math.min(5, lobbyW - 1), 0.02, Math.min(6, D - 3), 0xa61c1c); // red rug
         this.plant(-lx + 0.7, -D / 2 + 0.7); this.plant(lx - 0.7, -D / 2 + 0.7);
       }
       if (kind === 'house') { /* just a hallway */ } else if (kind === 'home') {
-        for (const s of [-1, 1]) { M.box(s * (lx - 1.2), D / 4, 0, 0.9, 0.45, 2.4, 0x4a5a7a); M.box(s * (lx - 0.8), D / 4, 0.45, 0.25, 0.45, 2.4, 0x4a5a7a); this.solid(s * (lx - 1.1), D / 4, 1.1, 2.4); }
-        this.table(0, D / 4, 1.4, 0.8, 0x7a5a3a);
+        for (const s of [-1, 1]) { M.box(s * (lx - 1.2), -D / 4, 0, 0.9, 0.45, 2.4, 0x4a5a7a); M.box(s * (lx - 0.8), -D / 4, 0.45, 0.25, 0.45, 2.4, 0x4a5a7a); this.solid(s * (lx - 1.1), -D / 4, 1.1, 2.4); }
+        this.table(0, -D / 4, 1.4, 0.8, 0x7a5a3a);
       } else {
-        this.table(0, D / 2 - 1.6, 3.2, 0.9, 0x6a4a32); // front desk
+        if (this.level === 0) this.table(0, D / 2 - 3.9, Math.min(3.2, lobbyW - 1.2), 0.9, 0x6a4a32); // front desk
         for (const s of [-1, 1]) { M.box(s * (lx - 1.0), 0, 0, 0.6, 0.45, 2.6, 0x6a4a32); this.solid(s * (lx - 1.0), 0, 0.6, 2.6); }
       }
     }
     this.room('Hallway', -W / 2, -cw / 2, W / 2, cw / 2);
-    let n = 101;
+    let n = (this.level + 1) * 100 + 1;
+    const base = n;
     for (const side of [-1, 1]) {
       const y0 = side < 0 ? -D / 2 : cw / 2, y1 = side < 0 ? -cw / 2 : D / 2;
       const roomD = y1 - y0;
@@ -212,25 +370,33 @@ export class Interior {
         const xa = dir < 0 ? -W / 2 : lx, xb = dir < 0 ? -lx : W / 2;
         const span = xb - xa;
         if (span < 3) continue;
+        // academic buildings: the north side holds tiered lecture halls (both on the ground
+        // floor, the west one upstairs); the rest are classrooms and computer labs
+        const lecture = kind === 'class' && side > 0 && span >= 9 && roomD >= 7.5 && (this.level === 0 || dir < 0);
         const target = kind === 'house' ? 4.5 : kind === 'class' ? 9 : kind === 'office' ? 4.5 : 4.2;
-        const count = Math.max(1, Math.round(span / target));
+        const count = lecture ? 1 : Math.max(1, Math.round(span / target));
         const rw = span / count;
+        const doors = [];
         for (let i = 0; i < count; i++) {
           const x0 = xa + i * rw, x1 = x0 + rw;
           if (i > 0) this.wall(x0, y0, x0, y1);
-          const name = kind === 'house' ? ['Living room', 'Kitchen', 'Bedroom', 'Bedroom', 'Study'][(n - 101) % 5] : `${ROOM_NAMES[kind] || 'Room'} ${n}`;
-          this.room(name, x0, y0, x1, y1);
-          this.furnish(kind, name, x0, y0, x1, y1, side, (n - 101) % 5);
+          if (lecture) {
+            this.lectureHall(x0, y0, x1, y1, `Lecture Hall ${n}`);
+            doors.push([dir < 0 ? x0 + 1.3 : x1 - 1.3, 1.6]);
+          } else {
+            const lab = kind === 'class' && (n - base) % 3 === 1;
+            const name = kind === 'house' ? ['Living room', 'Kitchen', 'Bedroom', 'Bedroom', 'Study'][(n - base) % 5] : lab ? `Computer Lab ${n}` : `${ROOM_NAMES[kind] || 'Room'} ${n}`;
+            this.room(name, x0, y0, x1, y1);
+            this.furnish(lab ? 'lab' : kind, name, x0, y0, x1, y1, side, (n - base) % 5);
+            doors.push([xa + (i + 0.5) * rw, 1.4]);
+          }
           n++;
         }
         // corridor wall on this side, with a door into each room
         const wy = side < 0 ? -cw / 2 : cw / 2;
-        const doors = [];
-        for (let i = 0; i < count; i++) doors.push([xa + (i + 0.5) * rw, 1.4]);
         this.wall(xa, wy, xb, wy, doors);
         if (lobbyW) this.wall(dir < 0 ? -lx : lx, y0, dir < 0 ? -lx : lx, y1);
       }
-      void roomD;
     }
     void R;
   }
@@ -239,6 +405,24 @@ export class Interior {
     const M = this.mesh, R = this.R;
     const w = x1 - x0, d = y1 - y0, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
     const away = side < 0 ? 0 : Math.PI; // students face away from the corridor wall... toward the board
+    if (kind === 'lab') {
+      // computer lab: benches of monitors along both side walls and down the middle
+      const by = side < 0 ? y0 + 0.12 : y1 - 0.12;
+      M.box(cx, by, 1.0, Math.min(3, w - 2), 1.1, 0.04, 0xf4f4f0);
+      for (let rx = x0 + 1.2; rx < x1 - 0.9; rx += 1.3) {
+        for (const ry of [d * 0.45, d * 0.78]) {
+          if (ry > d - 1.2) continue;
+          const y = side < 0 ? y0 + ry : y1 - ry;
+          M.box(rx, y, 0.72, 1.2, 0.05, 0.7, 0xd8d4cc);
+          M.box(rx, y, 0, 0.06, 0.72, 0.6, 0x3a3a3a);
+          M.box(rx, y + (side < 0 ? -0.15 : 0.15), 0.77, 0.55, 0.36, 0.04, 0x111111); // monitor
+          M.box(rx, y + (side < 0 ? -0.13 : 0.13), 0.8, 0.5, 0.3, 0.02, 0x2b6cb0);   // screen glow
+          M.box(rx, y + (side < 0 ? 0.15 : -0.15), 0.775, 0.45, 0.02, 0.15, 0x2a2a2a); // keyboard
+          this.chair(rx, y + (side < 0 ? 0.65 : -0.65), side < 0 ? Math.PI : 0, 0x2a2a2a);
+        }
+      }
+      return;
+    }
     if (kind === 'class') {
       // whiteboard on the far wall, teacher desk, rows of desks facing it
       const by = side < 0 ? y0 + 0.12 : y1 - 0.12;
@@ -358,9 +542,9 @@ export class Interior {
   seatPeople(occupants) {
     const R = this.R;
     const seats = this.seats.slice().sort(() => R() - 0.5);
-    const add = (x, y, facing, sitting, look, line) => {
+    const add = (x, y, facing, sitting, look, line, z = 0) => {
       const p = makePerson(look);
-      p.group.position.set(x, sitting ? -0.42 : 0, -y);
+      p.group.position.set(x, z + (sitting ? -0.42 : 0), -y);
       p.group.rotation.y = -facing; // model faces -z (map +y); facing is clockwise from +y
       if (sitting) { p.parts.legL.rotation.x = 1.45; p.parts.legR.rotation.x = 1.45; p.parts.armL.rotation.x = -0.5; p.parts.armR.rotation.x = -0.5; }
       this.group.add(p.group);
@@ -374,7 +558,8 @@ export class Interior {
         add((R() - 0.5) * this.court.cw * 0.8, 1 + (R() - 0.5) * this.court.cd * 0.8, R() * 6.28, false, look, o.line);
       } else if (seats.length) {
         const s = seats.pop();
-        add(s.x, s.y, s.facing, true, look, o.line);
+        s.taken = true;
+        add(s.x, s.y, s.facing, true, look, o.line, s.z || 0);
       } else {
         const r = this.rooms[i % this.rooms.length];
         add(r.x0 + 1 + R() * Math.max(0.1, r.x1 - r.x0 - 2), r.y0 + 1 + R() * Math.max(0.1, r.y1 - r.y0 - 2), R() * 6.28, false, look, o.line);
@@ -383,7 +568,7 @@ export class Interior {
     // staff: a lecturer at each front, a librarian, a server, a cashier
     const role = { class: 'Professor', library: 'Librarian', dining: 'Dining staff', shop: 'Cashier' }[this.kind];
     const staffLines = {
-      class: ['Office hours are after class.', "Don't forget the reading for next week.", 'Any questions so far?'],
+      class: ['Office hours are after class.', "Don't forget the reading for next week.", 'Any questions so far?', 'This will be on the midterm.', 'Let me know if the slides are hard to read from the back.'],
       library: ['Quiet floors are upstairs.', 'Need help finding a book?'],
       dining: ['Pizza and salad bar today.', 'Grab a tray and enjoy.'],
       shop: ['Let me know if you need anything.', 'We have new Wolfpack shirts in.'],
@@ -405,10 +590,18 @@ export class Interior {
     let room = null;
     for (const r of this.rooms) if (x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1) { room = r.name; if (r.name !== 'Hallway') break; }
     const label = { home: 'Apartments', house: 'House', shop: 'Shop', office: 'Office building', parking: 'Parking deck', class: 'Academic building', library: 'Library', dining: 'Dining hall', gym: 'Gym' }[this.kind];
-    return `${this.building.n || label}${room && room !== label ? ` · ${room}` : ''}`;
+    const fl = this.floors > 1 ? ` · Floor ${this.level + 1}` : '';
+    return `${this.building.n || label}${fl}${room && room !== label ? ` · ${room}` : ''}`;
   }
   isBlocked() { return false; }
-  ground() { return 0; }
+  /** Floor height: the tiers of a lecture hall, 0 elsewhere. */
+  ground(x, y) {
+    for (const t of this.tiers) {
+      if (x < t.x0 || x > t.x1 || y < t.yt || y > t.y1) continue;
+      return Math.min(t.rows, Math.floor((y - t.yt) / t.rowD) + 1) * t.rise;
+    }
+    return 0;
+  }
 
   /** Floor plan for the minimap, in the same {canvas, x0, y1, scale} form as the campus map. */
   makePlan() {
@@ -436,7 +629,7 @@ export class Interior {
   dispose() {
     this.scene.traverse((o) => {
       if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
-      if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose());
+      if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); });
     });
   }
 }

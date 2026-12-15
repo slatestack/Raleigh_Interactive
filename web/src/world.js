@@ -232,20 +232,29 @@ function addDashes(builder, flat, y, color, dash = 3, gap = 6, w = 0.18, hf = G)
 // ---------------------------------------------------------------------------------
 // Trees: instanced, scattered in parks and woods and along footpaths.
 // ---------------------------------------------------------------------------------
-function makeTrees(positions, shadows) {
-  const n = positions.length;
-  const trunkGeo = new THREE.CylinderGeometry(0.16, 0.26, 2.6, 8);
+function treeGeometries(low) {
+  const trunkGeo = new THREE.CylinderGeometry(0.16, 0.26, 2.6, low ? 5 : 8);
   trunkGeo.translate(0, 1.3, 0);
+  const det = low ? 0 : 1, cs = low ? 6 : 10;
   // leafy crown: a few overlapping soft blobs, smooth-shaded
   // weld each lobe's vertices so normals are shared: soft, round shading at the same triangle count
-  const blob = (r, x, y, z) => { const g = mergeVertices(new THREE.IcosahedronGeometry(r, 1).deleteAttribute('uv').deleteAttribute('normal')); g.computeVertexNormals(); return g.translate(x, y, z); };
+  const blob = (r, x, y, z) => { const g = mergeVertices(new THREE.IcosahedronGeometry(r, det).deleteAttribute('uv').deleteAttribute('normal')); g.computeVertexNormals(); return g.translate(x, y, z); };
   const roundGeo = mergeGeometries([blob(2.0, 0, 4.1, 0), blob(1.45, 1.0, 3.6, 0.3), blob(1.4, -0.9, 3.7, -0.35)]);
   // pine: three stacked cones
   const pineGeo = mergeGeometries([
-    new THREE.ConeGeometry(1.9, 2.8, 10).translate(0, 3.0, 0),
-    new THREE.ConeGeometry(1.5, 2.5, 10).translate(0, 4.4, 0),
-    new THREE.ConeGeometry(1.05, 2.2, 10).translate(0, 5.7, 0),
+    new THREE.ConeGeometry(1.9, 2.8, cs).translate(0, 3.0, 0),
+    new THREE.ConeGeometry(1.5, 2.5, cs).translate(0, 4.4, 0),
+    new THREE.ConeGeometry(1.05, 2.2, cs).translate(0, 5.7, 0),
   ]);
+  for (const g of [trunkGeo, roundGeo, pineGeo]) g.userData.shared = true;
+  return { trunkGeo, roundGeo, pineGeo };
+}
+
+const treeGeoCache = {};
+function makeTrees(positions, shadows, low = false) {
+  const n = positions.length;
+  const cache = treeGeoCache[low ? 'lo' : 'hi'] || (treeGeoCache[low ? 'lo' : 'hi'] = treeGeometries(low));
+  const { trunkGeo, roundGeo, pineGeo } = cache;
   const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshLambertMaterial({ color: 0x6b4a32 }), n);
   const rounds = new THREE.InstancedMesh(roundGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), n);
   const pines = new THREE.InstancedMesh(pineGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), n);
@@ -515,6 +524,16 @@ export class World {
     return false;
   }
 
+  /** Within d metres of a railway centreline (trees keep clear of passing trains). */
+  nearRail(x, y, d) {
+    for (const r of this.roadGrid.query(x - d, y - d, x + d, y + d)) {
+      if (r.k !== 'rail') continue;
+      const p = r.p;
+      for (let i = 0; i < p.length - 2; i += 2) if (distToSeg(x, y, p[i], p[i + 1], p[i + 2], p[i + 3]) < d) return true;
+    }
+    return false;
+  }
+
   nearRoad(x, y, margin = 1.5) {
     for (const r of this.roadGrid.query(x - 8, y - 8, x + 8, y + 8)) {
       if (r.k === 'stream') continue;
@@ -531,15 +550,15 @@ export class World {
     let seed = 1;
     const tryAdd = (x, y, kind) => {
       seed++;
-      if (this.isBlocked(x, y, 2.5) || this.nearRoad(x, y, 1.2)) return;
+      if (this.isBlocked(x, y, 2.5) || this.nearRoad(x, y, 1.2) || this.nearRail(x, y, 7)) return;
       out.push([x, y, kind, seed]);
     };
     for (const a of this.data.areas) {
-      const density = a.k === 'woods' ? 1 / 70 : a.k === 'grass' ? 1 / 520 : 0;
+      const density = a.k === 'woods' ? 1 / 45 : a.k === 'grass' ? 1 / 260 : 0;
       if (!density) continue;
       const [minx, miny, maxx, maxy] = a.box;
       const areaM2 = Math.abs(area2(ringPoints(a.p)));
-      const count = Math.min(900, Math.floor(areaM2 * density));
+      const count = Math.min(1600, Math.floor(areaM2 * density));
       let tries = 0, placed = 0;
       while (placed < count && tries < count * 4) {
         tries++;
@@ -551,40 +570,66 @@ export class World {
         placed++;
       }
     }
-    // Street trees along footpaths (campus is leafy).
+    // Trees along footpaths and both sides of streets (the campus is leafy).
+    const STREET = ['primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street'];
     for (const r of this.data.roads) {
-      if (r.k !== 'path') continue;
-      const p = r.p;
+      const street = r.k === 'road' && STREET.includes(r.c);
+      if (r.k !== 'path' && !street) continue;
+      const p = r.p, every = street ? 12 : 11, off = street ? r.w / 2 + 3.2 : 4.2;
       let acc = 0;
       for (let i = 0; i < p.length - 2; i += 2) {
         const ax = p[i], ay = p[i + 1], bx = p[i + 2], by = p[i + 3];
         const len = Math.hypot(bx - ax, by - ay);
         if (len < 0.1) continue;
         const ux = (bx - ax) / len, uy = (by - ay) / len;
-        for (let t = (14 - acc) % 14; t < len; t += 14) {
-          const side = hash(seed + t) < 0.5 ? -1 : 1;
-          if (hash(seed * 1.7 + t) < 0.45) tryAdd(ax + ux * t - uy * 4.2 * side, ay + uy * t + ux * 4.2 * side, 'round');
+        for (let t = (every - acc) % every; t < len; t += every) {
+          for (const side of street ? [-1, 1] : [hash(seed + t) < 0.5 ? -1 : 1]) {
+            if (hash(seed * 1.7 + t + side) < 0.6) tryAdd(ax + ux * t - uy * off * side, ay + uy * t + ux * off * side, 'round');
+          }
         }
-        acc = (acc + len) % 14;
+        acc = (acc + len) % every;
+      }
+    }
+    // A loose scatter over open ground that is not mapped as a lawn (not on pitches, car parks,
+    // water or plazas).
+    const NO = new Set(['pitch', 'track', 'parking', 'water', 'pool', 'plaza']);
+    const [bx0, by0, bx1, by1] = this.bounds;
+    for (let y = by0 + 10; y < by1 - 10; y += 20) {
+      for (let x = bx0 + 10; x < bx1 - 10; x += 20) {
+        seed++;
+        if (hash(seed * 2.3) > 0.32) continue;
+        const px = x + (hash(seed * 5.1) - 0.5) * 16, py = y + (hash(seed * 6.7) - 0.5) * 16;
+        let bad = false;
+        for (const a of this.areaGrid.query(px, py, px, py)) if (NO.has(a.k) && pointInRing(px, py, a.p)) { bad = true; break; }
+        if (!bad) tryAdd(px, py, hash(seed * 9.1) < 0.25 ? 'pine' : 'round');
       }
     }
     this.treeCount = Math.min(out.length, this.treeLimit);
     // keep an even spread when capping, and split into 512 m patches so off-screen ones are skipped
     const step = out.length / this.treeCount;
     const patches = new Map();
+    const P = 256;
     for (let i = 0; i < this.treeCount; i++) {
       const t = out[Math.floor(i * step)];
-      const k = `${Math.floor(t[0] / 512)},${Math.floor(t[1] / 512)}`;
+      const k = `${Math.floor(t[0] / P)},${Math.floor(t[1] / P)}`;
       if (!patches.has(k)) patches.set(k, []);
       patches.get(k).push(t);
     }
+    // each patch has a full and a low-detail version; update() shows one by distance
     this.trees = new THREE.Group();
-    for (const list of patches.values()) this.trees.add(makeTrees(list, shadows));
+    this.treePatches = [];
+    for (const [k, list] of patches) {
+      const [ix, iy] = k.split(',').map(Number);
+      const hi = makeTrees(list, shadows, false), lo = makeTrees(list, false, true);
+      lo.visible = false;
+      this.trees.add(hi, lo);
+      this.treePatches.push({ cx: (ix + 0.5) * P, cy: (iy + 0.5) * P, hi, lo });
+    }
     this.group.add(this.trees);
   }
 
   setTreeShadows(on) {
-    if (this.trees) this.trees.traverse((m) => { if (m.isMesh) m.castShadow = on; });
+    if (this.treePatches) for (const tp of this.treePatches) tp.hi.traverse((m) => { if (m.isMesh) m.castShadow = on; });
   }
 
   /** Top of whatever stands at (x, y): a roof, or the ground. */
@@ -645,6 +690,10 @@ export class World {
   }
 
   update(t, night, px = 1e9, py = 1e9) {
+    if (this.treePatches) for (const tp of this.treePatches) {
+      const far = Math.max(Math.abs(tp.cx - px), Math.abs(tp.cy - py)) > 128 + 260; // patch edge more than ~260 m away
+      tp.hi.visible = !far; tp.lo.visible = far;
+    }
     this.buildingMaterial.emissiveIntensity = night * 0.85;
     if (this.belltower) for (const m of this.belltower.userData.nightGlow) m.visible = night > 0.3;
     if (this.lamps) this.lamps.userData.headMat.emissiveIntensity = night * 1.6;

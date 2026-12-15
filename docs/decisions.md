@@ -2,6 +2,40 @@
 
 Newest first. One short entry per task: what changed, why, and anything the next session must know.
 
+## 2026-12-15 — Trains, music, performance engine sound, more trees, multi-floor buildings
+
+- trains.js: the main line is the longest route through the rail network, about 3.3 km. A
+  train runs end to end, alternating direction, with a 35-75 s gap. Every third train is
+  passenger (locomotive, three coaches, cab car); the rest are freight (two locomotives and
+  9-15 boxcars, hoppers, tank cars and container flats). Each vehicle type is one merged mesh.
+  It runs at 19 m/s on the embankment heights.
+- Level crossings: every place a road (w >= 4 m) crosses the main line, 5 in all, gets two
+  masts. Each has crossbucks, alternating red lights and a gate arm. They activate 380 m
+  before the train arrives and stay on until the tail has cleared. Traffic stops at lowered
+  gates, using obstacle points along the track. Your car bumps off train cars, and on foot you
+  are pushed clear.
+- audio.js rewritten:
+  - Compressor plus a convolution reverb.
+  - Generative music, on by default (K or menu): D-major pads with a pentatonic melody and
+    echo by day, B minor at night; quieter indoors and in the car.
+  - Car engine: V8 firing-rate harmonics through a waveshaper, five gears with shift cuts,
+    intake roar, turbo whistle and blow-off, crackle on lift-off, rev limiter, tyre squeal,
+    and a starter crank before the engine catches.
+  - Bus: diesel, air brakes on stopping, door chime.
+  - Trains: rumble, diesel drone, click-clack, a five-chime horn (long, long, short, long)
+    before each crossing, and crossing bells.
+  - Other: leaves rustle, city hum, two birds, indoor HVAC and step echo, and a start-up cue.
+- Trees: lawns twice as dense, woods denser, trees on both sides of streets, and a scatter
+  over unmapped open ground. They are kept 7 m off the rails. Limits are 5k / 10k / 16k by
+  quality. Trees are in 256 m patches with a low-detail version beyond about 260 m (draw calls
+  about 200, triangles about 1.25M).
+- Interiors: academic buildings, offices, residence halls and libraries now have up to six
+  floors (from the floor count or the height). Stairs are at the back of the lobby, and E goes
+  up or down. Academic buildings have tiered lecture halls: 0.3 m risers you walk up, red seats
+  with writing ledges, a lectern with a professor, and a projected slide. Slides are generic
+  intro topics chosen by building type. Each hall has up to 150 seated students in one merged
+  mesh. Every third classroom is a computer lab. Rooms are numbered by floor (101, 201...).
+
 ## 2026-12-15 — Smoother terrain, no flickering roads
 
 - The elevation tiles had small bumps. The worst cross-curvature under roads was 0.1/m, which
