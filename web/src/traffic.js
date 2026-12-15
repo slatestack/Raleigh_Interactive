@@ -164,7 +164,7 @@ export class Traffic {
   slope(x, y, dx, dy, half) {
     const g = this.world.roadGround; // streets keep their natural grade beside the rail bank
     const ahead = g(x + dx * half, y + dy * half), behind = g(x - dx * half, y - dy * half);
-    return [(ahead + behind) / 2 - 0.02, Math.atan2(ahead - behind, 2 * half)];
+    return [(ahead + behind) / 2 + 0.1, Math.atan2(ahead - behind, 2 * half)]; // on the road surface (12 cm above the ground)
   }
 
   nearestBus(x, y, maxD) {
@@ -259,7 +259,7 @@ export class PlayerCar {
   sync() {
     const g = this.world.ground;
     const ahead = g(this.x + this.dx * 1.6, this.y + this.dy * 1.6), behind = g(this.x - this.dx * 1.6, this.y - this.dy * 1.6);
-    this.model.position.set(this.x, (ahead + behind) / 2 - 0.02, -this.y);
+    this.model.position.set(this.x, (ahead + behind) / 2 + 0.1, -this.y);
     this.model.rotation.set(Math.atan2(ahead - behind, 3.2), yawOf(this.dx, this.dy), 0, 'YXZ');
   }
 }

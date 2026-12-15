@@ -139,7 +139,7 @@ export function addDetailedBuilding(builder, b, base, tint, idx) {
     const nrm = [d.nx, 0, -d.ny];
     quad(p(-w / 2, db), p(w / 2, db), p(w / 2, db + dh), p(-w / 2, db + dh), nrm, TILE.door, 1, 0, 1, new THREE.Color(0xffffff));
     if (h - db > 3.8) box(builder, d, tx, ty, 0, db + dh + 0.05, 3.6, 0.22, 1.5, TILE.trim, new THREE.Color(0xe9e4da));
-    box(builder, d, tx, ty, 0, db - 0.3, 3.8, 0.42, 1.9, TILE.trim, new THREE.Color(0xcdc7bb));
+    box(builder, d, tx, ty, 0, db - 1.2, 3.8, 1.32, 1.9, TILE.trim, new THREE.Color(0xcdc7bb));
   }
 
   if (b.verandah && b.door) addVerandah(builder, b, b.doorBase ?? base);

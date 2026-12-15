@@ -13,6 +13,9 @@ export class Terrain {
     for (let i = 0; i < raw.length; i++) raw[i] = (bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8)) << 16 >> 16;
     this.h = new Float32Array(raw.length);
     for (let i = 0; i < raw.length; i++) this.h[i] = raw[i] / 10;
+    // The 30 m-class elevation tiles carry small bumps (resampling noise) that make roads and
+    // lawns look lumpy. A Gaussian blur (sigma 2 cells = 16 m) keeps the real hills and valleys.
+    gaussianBlur(this.h, this.nx, this.ny, 2);
     this.h0 = this.h.slice(); // natural ground, before the railroad embankment
     this.tunnelBox = null;
   }
@@ -30,7 +33,9 @@ export class Terrain {
     const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j;
     const n = this.nx;
     const a = H[j * n + i], b = H[j * n + i + 1], c = H[(j + 1) * n + i], d = H[(j + 1) * n + i + 1];
-    return a * (1 - u) * (1 - v) + b * u * (1 - v) + c * (1 - u) * v + d * u * v;
+    // the same two triangles per cell as the rendered mesh (a,b,c / b,d,c), so anything placed
+    // with this height sits exactly on the visible ground
+    return u + v <= 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);
   }
 
   /** Walkable ground: like raw(), but the floor inside the tunnel. */
@@ -134,6 +139,24 @@ export class Terrain {
       }
     }
     return group;
+  }
+}
+
+function gaussianBlur(H, nx, ny, sigma) {
+  const r = Math.ceil(sigma * 3), k = [];
+  let sum = 0;
+  for (let i = -r; i <= r; i++) { const w = Math.exp(-(i * i) / (2 * sigma * sigma)); k.push(w); sum += w; }
+  for (let i = 0; i < k.length; i++) k[i] /= sum;
+  const tmp = new Float32Array(H.length);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    let acc = 0;
+    for (let o = -r; o <= r; o++) acc += k[o + r] * H[j * nx + Math.min(nx - 1, Math.max(0, i + o))];
+    tmp[j * nx + i] = acc;
+  }
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    let acc = 0;
+    for (let o = -r; o <= r; o++) acc += k[o + r] * tmp[Math.min(ny - 1, Math.max(0, j + o)) * nx + i];
+    H[j * nx + i] = acc;
   }
 }
 

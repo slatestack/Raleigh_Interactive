@@ -12,7 +12,8 @@ const CHUNK = 256;            // metres per draw chunk (lets the GPU skip what i
 const GRID = 16;              // metres per collision/lookup cell
 
 // Heights above the terrain surface (metres) for things draped on it.
-export const LAYER_Y = { ground: 0, plaza: 0.05, stream: 0.04, path: 0.06, steps: 0.06, rail: 0.1, road: 0.08, curb: 0.07, marking: 0.11 };
+// heights above the ground; layers that overlap are kept a few cm apart so they never flicker
+export const LAYER_Y = { ground: 0, plaza: 0.05, stream: 0.04, path: 0.06, steps: 0.06, rail: 0.1, road: 0.12, curb: 0.09, marking: 0.15 };
 let G = () => 0; // ground height at (x, north); set by the World
 
 const AREA_COLOR = {

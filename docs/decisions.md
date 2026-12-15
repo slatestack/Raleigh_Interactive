@@ -2,6 +2,18 @@
 
 Newest first. One short entry per task: what changed, why, and anything the next session must know.
 
+## 2026-12-15 — Smoother terrain, no flickering roads
+
+- The elevation tiles had small bumps. The worst cross-curvature under roads was 0.1/m, which
+  can sag a 10 m road chord by about 1 m. So terrain.js blurs the grid (Gaussian, sigma 2 cells
+  = 16 m) when it loads. The worst value is now 0.023/m, and the real hills are kept.
+- Height lookups now use the same two triangles per cell as the rendered ground mesh (not
+  bilinear), so ribbons, buildings, people and cars sit exactly on the visible ground.
+- Layers sit further apart: path 6 cm, curb 9 cm, road 12 cm, markings 15 cm. Before, curb and
+  road were 1 cm apart and flickered through each other in jagged patches. Cars ride 10 cm up
+  so their wheels sit on the asphalt.
+- Entrance steps reach 1.2 m down, so on a slope they never float or look half-buried.
+
 ## 2026-12-15 — Luxury cars with cabins, vehicle cameras, riding inside the Wolfline bus
 
 - vehicles.js (new): two luxury body styles, a long sedan and an SUV. Each is built from side
